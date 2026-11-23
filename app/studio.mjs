@@ -928,6 +928,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   let activeHoverAction = null;
   let lastFrameTime = 0;
   let zoomFactorPending = 1;
+  let movieRecState = null;
 
   function applyJointTransform(j, p) {
     j.group.position.fromArray(j.pivot);
@@ -2408,7 +2409,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
   function render(now = performance.now()) {
     raf = 0;
-    if (!ready || !width || !height) return;
+    if (!ready || !width || !height || movieRecState) return;
     const dt = lastFrameTime ? clamp((now - lastFrameTime) / 1000, 0.001, 0.05) : 1 / 60;
     lastFrameTime = now;
     const animating = stepAnimations(now, dt);
@@ -2421,7 +2422,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   }
 
   function schedule() {
-    if (!raf) raf = requestAnimationFrame(render);
+    if (!raf && !movieRecState) raf = requestAnimationFrame(render);
   }
 
   function cameraChanged() {
@@ -3450,6 +3451,116 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     schedule();
   }
 
+  function getCameraPose() {
+    delta.subVectors(activeCam.position, orbit.target);
+    spherical.setFromVector3(delta);
+    const yawDeg = Math.round(T.MathUtils.radToDeg(spherical.theta) * 10) / 10;
+    const pitchDeg = Math.round(clamp(90 - T.MathUtils.radToDeg(spherical.phi), 2, 84) * 10) / 10;
+    const safeBase = baseDist > 1 ? baseDist : Math.max(100, spherical.radius);
+    const zoomVal = projectionMode === 'orthographic'
+      ? orthoCam.zoom
+      : safeBase / Math.max(1, spherical.radius);
+    const zoom = Math.round(clamp(zoomVal, 0.45, 3.0) * 100) / 100;
+    return { yawDeg, pitchDeg, zoom };
+  }
+
+  function setCameraPose({ yawDeg = 28, pitchDeg = 18, zoom = 1 } = {}) {
+    if (!ready) return;
+    camAnim = null;
+    zoomFactorPending = 1;
+    if (projectionMode !== 'perspective') setProjection('perspective');
+    if (!(baseDist > 1)) {
+      const radius = Math.max(5, staticBounds.min.distanceTo(staticBounds.max) * 0.5);
+      baseDist = radius * 4.2;
+    }
+    const dist = clamp(
+      baseDist / clamp(Number(zoom) || 1, 0.45, 3.0),
+      orbit.minDistance || 10,
+      orbit.maxDistance || 100000
+    );
+    const clampedPitch = clamp(Number(pitchDeg) || 18, 2, 84);
+    spherical.set(dist, clamp(rad(90 - clampedPitch), 0.04, Math.PI / 2 - 0.015), rad(Number(yawDeg) || 0));
+    perspCam.position.copy(orbit.target).add(delta.setFromSpherical(spherical));
+    perspCam.lookAt(orbit.target);
+    const prevDamp = orbit.enableDamping;
+    orbit.enableDamping = false;
+    orbit.update();
+    orbit.enableDamping = prevDamp;
+    projectionDirty = true;
+    schedule();
+  }
+
+  function beginMovieRecording(outW = 1280, outH = 720) {
+    if (!ready || !width || !height) throw new Error('3D view is not ready yet.');
+    if (movieRecState) endMovieRecording();
+    const savedClearColor = new T.Color();
+    renderer.getClearColor(savedClearColor);
+    const saved = {
+      outW,
+      outH,
+      savedPR: renderer.getPixelRatio(),
+      savedMode: projectionMode,
+      savedBg: scene.background,
+      savedClearColor,
+      savedClearAlpha: renderer.getClearAlpha(),
+      savedHotspots: hotspotsEnabled,
+      savedShowGuides: showGuides,
+      lastNow: performance.now()
+    };
+    if (projectionMode !== 'perspective') setProjection('perspective');
+    hotspotsEnabled = false;
+    updateHotspots();
+    if (dims) guides.set(false, dims);
+    renderer.setPixelRatio(1);
+    renderer.setSize(outW, outH, false);
+    if (composer) {
+      composer.setPixelRatio(1);
+      composer.setSize(outW, outH);
+    }
+    perspCam.aspect = outW / outH;
+    perspCam.updateProjectionMatrix();
+    scene.background = lighting.getBackdropTexture();
+    renderer.setClearColor(0x000000, 1);
+    movieRecState = saved;
+    return true;
+  }
+
+  function renderMovieFrame(ctx, outW, outH, now = performance.now()) {
+    if (!movieRecState) return;
+    const dt = clamp((now - movieRecState.lastNow) / 1000, 0.001, 0.05);
+    movieRecState.lastNow = now;
+    stepAnimations(now, dt);
+    updateAoClipBox();
+    scene.background = lighting.getBackdropTexture();
+    perspCam.aspect = outW / outH;
+    perspCam.updateProjectionMatrix();
+    if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
+    else renderer.render(scene, activeCam);
+    ctx.drawImage(canvas, 0, 0, outW, outH);
+  }
+
+  function endMovieRecording() {
+    if (!movieRecState) return;
+    const saved = movieRecState;
+    movieRecState = null;
+    renderer.setPixelRatio(saved.savedPR);
+    renderer.setSize(width, height, false);
+    if (composer) {
+      composer.setPixelRatio(saved.savedPR);
+      composer.setSize(width, height);
+    }
+    scene.background = saved.savedBg;
+    renderer.setClearColor(saved.savedClearColor, saved.savedClearAlpha);
+    hotspotsEnabled = saved.savedHotspots;
+    showGuides = saved.savedShowGuides;
+    if (dims) guides.set(showGuides, dims);
+    if (saved.savedMode !== projectionMode) setProjection(saved.savedMode);
+    fitProjection();
+    if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
+    else renderer.render(scene, activeCam);
+    lastFrameTime = 0;
+  }
+
   return {
     update,
     view,
@@ -3472,6 +3583,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     setHotspots,
     setLocale,
     exportPng,
-    captureSpecSheetViews
+    captureSpecSheetViews,
+    getCameraPose,
+    setCameraPose,
+    beginMovieRecording,
+    renderMovieFrame,
+    endMovieRecording
   };
 }

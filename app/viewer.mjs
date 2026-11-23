@@ -1,6 +1,14 @@
 import { initialState, validateState } from '../lib/state.mjs';
 import { createStudio } from './studio.mjs';
 import { mountInspector } from './inspector.mjs';
+import {
+  createShotFromCameraPose,
+  createShotFromPreset,
+  evaluateMovieTimeline,
+  generateAutoTeaser,
+  getSequenceDuration
+} from './movie.mjs';
+import { mountMoviePanel } from './movie-ui.mjs';
 import { createTranslator } from './i18n.mjs';
 import { ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
 import { buildSpecSheetModel, renderSpecSheetDOM, composeSpecSheetPng } from './spec-sheet.mjs';
@@ -54,7 +62,7 @@ $('app').innerHTML = `<a id="skip-link" class="skip" href="#inspector"></a>
 <div id="group-zoom" class="nudges" dir="ltr" role="group"><span id="lbl-zoom" class="camera-label" aria-hidden="true"></span><button type="button" data-zoom="0.84">−</button><button type="button" data-zoom="1.19">+</button><button id="pins-toggle" type="button" aria-pressed="false"></button><button id="person-run" type="button" aria-pressed="false"></button><button id="quick-png" type="button"></button></div></div>
 <div id="room-bar" class="room-bar" role="group" hidden><span id="lbl-room-wall" class="room-label"></span><div id="room-wall-swatches" class="room-swatches" role="group"></div><input id="room-wall-color" class="room-color-input" type="color"><label class="room-floor-wrap"><span id="lbl-room-floor" class="room-label"></span><select id="room-floor"></select></label></div>
 <div class="facts"><div><span id="lbl-enclosure" class="eyebrow"></span><strong id="envelope"></strong></div><div><span id="lbl-scale-ref" class="eyebrow"></span><strong id="figure-summary"></strong></div></div><details class="notes"><summary id="notes-summary"><span id="about-title"></span></summary><p id="brand-about" class="brand-about" hidden></p><p id="about-body"></p><p id="estimates"></p></details></section>
-<aside id="inspector" tabindex="-1"><p id="eyebrow-edit" class="eyebrow"></p><h2 id="heading-config"></h2><div id="mode-group" class="mode" role="group"><button id="furniture-tab" type="button" aria-pressed="true" aria-controls="furniture"></button><button id="person-tab" type="button" aria-pressed="false" aria-controls="person"></button></div><div id="furniture"></div><div id="person" hidden></div><div class="reset"><button id="reset" type="button" class="text-button"></button></div></aside></div>
+<aside id="inspector" tabindex="-1"><p id="eyebrow-edit" class="eyebrow"></p><h2 id="heading-config"></h2><div id="mode-group" class="mode" role="group"><button id="furniture-tab" type="button" aria-pressed="true" aria-controls="furniture"></button><button id="person-tab" type="button" aria-pressed="false" aria-controls="person"></button><button id="movie-tab" type="button" aria-pressed="false" aria-controls="movie"></button></div><div id="furniture"></div><div id="person" hidden></div><div id="movie" hidden></div><div class="reset"><button id="reset" type="button" class="text-button"></button></div></aside></div>
 <div id="notice" role="status" aria-live="polite"></div></main>
 <dialog id="export-dialog" aria-labelledby="export-title"><form method="dialog" class="export-form"><div class="export-head"><h2 id="export-title"></h2><button id="exp-close" type="button" class="icon-close">×</button></div><p id="export-hint" class="hint"></p><label class="field"><span id="lbl-exp-res" class="field-title"></span><select id="exp-scale"><option value="1"></option><option value="2" selected></option><option value="3"></option></select></label><p class="export-dims"><span id="lbl-exp-dims"></span><strong id="exp-dims">—</strong></p><label class="field"><span id="lbl-exp-bg" class="field-title"></span><select id="exp-bg"><option value="studio"></option><option value="transparent"></option></select></label><label class="check-row"><input id="exp-guides" type="checkbox"><span id="lbl-exp-guides"></span></label><label class="check-row"><input id="exp-caption" type="checkbox"><span id="lbl-exp-caption"></span></label><div class="export-actions"><button id="exp-cancel" type="button"></button><button id="exp-go" type="button" class="primary"><span id="exp-go-label"></span> <span aria-hidden="true">↓</span></button></div></form></dialog>
 <dialog id="sheet-dialog" aria-labelledby="sheet-title"><div class="sheet-shell"><div class="export-head"><h2 id="sheet-title"></h2><button id="sheet-close" type="button" class="icon-close">×</button></div><p id="sheet-hint" class="hint"></p><div id="sheet-preview-body" class="sheet-preview-body"></div><div class="export-actions"><button id="sheet-cancel" type="button"></button><button id="sheet-print" type="button"></button><button id="sheet-png" type="button" class="primary"><span id="sheet-png-label"></span> <span aria-hidden="true">↓</span></button></div></div></dialog>`;
@@ -104,6 +112,20 @@ let personAutoRunning = false;
 let personAutoStatus = null;
 let currentSheetModel = null;
 let currentSheetViews = null;
+
+// Movie / teaser state
+let movieTeaserSeconds = 12;
+let movieTeaserStyle = 'showcase';
+let movieShots = generateAutoTeaser({ totalSeconds: movieTeaserSeconds, style: movieTeaserStyle, spec }).shots;
+let moviePlaying = false;
+let movieRecording = false;
+let movieAbortRecord = false;
+let movieTime = 0;
+let movieLastShotIndex = -1;
+let movieRaf = 0;
+let movieResolution = '720p';
+let movieIncludeOverlay = true;
+let moviePanel = null;
 
 for (const preset of ROOM_WALL_PRESETS) {
   const btn = document.createElement('button');
@@ -251,6 +273,387 @@ function controls(mode = 'immediate', preserved = null) {
   paint(mode);
 }
 
+function applyShotSceneAction(actionId, { animate = true } = {}) {
+  if (!actionId || actionId === 'keep') return;
+  if (actionId === 'daylightClean') {
+    $('lighting').value = 'daylight';
+    scene?.setLighting('daylight');
+    xrayEnabled = false;
+    $('xray-toggle').setAttribute('aria-pressed', 'false');
+    scene?.setXray(false);
+    accessEnabled = false;
+    $('access-toggle').setAttribute('aria-pressed', 'false');
+    scene?.setAccessibility(false);
+  } else if (actionId === 'openDoors') {
+    const hasPrimary = spec.joints.some(j => j.type === 'hinge' || j.type === 'flap');
+    for (const j of spec.joints) {
+      if (!hasPrimary || j.type === 'hinge' || j.type === 'flap') state.joints[j.id] = 1;
+    }
+    inspector?.sync();
+    paint(animate ? 'animate' : 'immediate');
+  } else if (actionId === 'closeDoors') {
+    for (const j of spec.joints) state.joints[j.id] = 0;
+    inspector?.sync();
+    paint(animate ? 'animate' : 'immediate');
+  } else if (actionId === 'xrayOn') {
+    $('lighting').value = 'daylight';
+    scene?.setLighting('daylight');
+    xrayEnabled = true;
+    $('xray-toggle').setAttribute('aria-pressed', 'true');
+    scene?.setXray(true);
+  } else if (actionId === 'eveningLights') {
+    $('lighting').value = 'evening';
+    scene?.setLighting('evening');
+    xrayEnabled = false;
+    $('xray-toggle').setAttribute('aria-pressed', 'false');
+    scene?.setXray(false);
+    for (const sw of spec.switches ?? []) state.switches[sw.id] = true;
+    inspector?.sync();
+    paint(animate ? 'animate' : 'immediate');
+  } else if (actionId === 'personWalk') {
+    startPersonAuto();
+  } else if (actionId === 'hidePerson') {
+    stopPersonAuto({ resetPos: false, quiet: true });
+    state.person.visible = false;
+    inspector?.sync();
+    paint('immediate');
+  }
+}
+
+function stopMovie({ quiet = false } = {}) {
+  const wasPlaying = moviePlaying;
+  moviePlaying = false;
+  if (movieRaf) {
+    cancelAnimationFrame(movieRaf);
+    movieRaf = 0;
+  }
+  movieLastShotIndex = -1;
+  moviePanel?.syncPlayback();
+  if (!quiet && wasPlaying) showNotice(tr.t('movieNoticeStopped'));
+}
+
+function seekMovie(sec, { applyAction = true } = {}) {
+  if (!scene || !movieShots.length) return;
+  if (moviePlaying) stopMovie({ quiet: true });
+  const total = getSequenceDuration(movieShots);
+  movieTime = Math.max(0, Math.min(total, Number(sec) || 0));
+  const framePose = evaluateMovieTimeline(movieShots, movieTime);
+  if (!framePose) return;
+  if (applyAction && framePose.shotIndex !== movieLastShotIndex) {
+    movieLastShotIndex = framePose.shotIndex;
+    applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
+  }
+  scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
+  moviePanel?.syncPlayback();
+}
+
+function playMovie() {
+  if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
+  if (!movieShots.length || movieRecording) return;
+  const total = getSequenceDuration(movieShots);
+  if (movieTime >= total - 0.04) movieTime = 0;
+  moviePlaying = true;
+  movieLastShotIndex = -1;
+  moviePanel?.sync();
+  showNotice(tr.t('movieNoticePlaying'));
+
+  let prevNow = performance.now();
+  const tick = now => {
+    if (!moviePlaying) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+    prevNow = now;
+    movieTime = Math.min(total, movieTime + dt);
+    const framePose = evaluateMovieTimeline(movieShots, movieTime);
+    if (!framePose) { stopMovie({ quiet: true }); return; }
+    if (framePose.shotIndex !== movieLastShotIndex) {
+      movieLastShotIndex = framePose.shotIndex;
+      applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
+    }
+    scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
+    moviePanel?.syncPlayback();
+
+    if (movieTime >= total) {
+      moviePlaying = false;
+      movieRaf = 0;
+      moviePanel?.sync();
+      showNotice(tr.t('movieNoticeStopped'));
+      return;
+    }
+    movieRaf = requestAnimationFrame(tick);
+  };
+  movieRaf = requestAnimationFrame(tick);
+}
+
+function pickRecorderMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/mp4'
+  ];
+  if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function drawMovieOverlay(ctx, w, h, framePose) {
+  if (!movieIncludeOverlay) return;
+  const scale = w / 1280;
+  const rtl = tr.dir === 'rtl';
+  const padX = Math.round(36 * scale);
+  const barH = Math.round(78 * scale);
+  const y0 = h - barH;
+
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, y0 - Math.round(40 * scale), 0, h);
+  grad.addColorStop(0, 'rgba(20, 26, 23, 0)');
+  grad.addColorStop(1, 'rgba(20, 26, 23, 0.78)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, y0 - Math.round(40 * scale), w, barH + Math.round(40 * scale));
+
+  const d = state.dimensions;
+  const title = tr.term(spec.name);
+  const dimsText = `${d.width.toLocaleString('en-US')} × ${d.depth.toLocaleString('en-US')} × ${d.height.toLocaleString('en-US')} ${tr.mmUnit}`;
+  const brandTitle = brand?.businessName || tr.t('brandName');
+
+  ctx.fillStyle = '#fffefa';
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = rtl ? 'right' : 'left';
+  ctx.font = `600 ${Math.round(24 * scale)}px Georgia, "Times New Roman", serif`;
+  ctx.fillText(title, rtl ? w - padX : padX, h - Math.round(26 * scale), Math.round(w * 0.6));
+
+  ctx.fillStyle = 'rgba(255, 254, 250, 0.82)';
+  ctx.textBaseline = 'top';
+  ctx.font = `500 ${Math.round(14 * scale)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(brandTitle, rtl ? w - padX : padX, h - Math.round(22 * scale), Math.round(w * 0.6));
+
+  ctx.textAlign = rtl ? 'left' : 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fffefa';
+  ctx.font = `600 ${Math.round(16 * scale)}px ui-monospace, SFMono-Regular, Consolas, monospace`;
+  ctx.fillText(dimsText, rtl ? padX : w - padX, h - Math.round(24 * scale));
+
+  if (framePose.fadeAlpha < 0.999) {
+    ctx.fillStyle = `rgba(18, 22, 19, ${(1 - framePose.fadeAlpha).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.restore();
+}
+
+async function recordMovie() {
+  if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
+  if (!movieShots.length || movieRecording) return;
+  if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') {
+    showNotice(tr.t('movieRecUnsupported'));
+    return;
+  }
+
+  stopMovie({ quiet: true });
+  const total = getSequenceDuration(movieShots);
+  if (!(total > 0)) return;
+
+  const outW = movieResolution === '1080p' ? 1920 : 1280;
+  const outH = movieResolution === '1080p' ? 1080 : 720;
+
+  const savedLighting = $('lighting').value;
+  const savedXray = xrayEnabled;
+  const savedAccess = accessEnabled;
+  const savedJoints = { ...state.joints };
+  const savedSwitches = { ...state.switches };
+  const savedPersonVis = state.person.visible;
+  const savedPersonAuto = personAutoRunning;
+  const savedPose = scene.getCameraPose();
+
+  movieRecording = true;
+  movieAbortRecord = false;
+  movieTime = 0;
+  movieLastShotIndex = -1;
+  moviePanel?.sync();
+  showNotice(tr.t('movieRecStarted', { sec: total.toFixed(1) }));
+
+  const recCanvas = document.createElement('canvas');
+  recCanvas.width = outW;
+  recCanvas.height = outH;
+  const recCtx = recCanvas.getContext('2d');
+
+  let recStream = null;
+  let recorder = null;
+  const chunks = [];
+  let mime = '';
+
+  try {
+    mime = pickRecorderMime();
+    recStream = recCanvas.captureStream(30);
+    recorder = mime
+      ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: outW >= 1920 ? 8_000_000 : 5_000_000 })
+      : new MediaRecorder(recStream);
+    recorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+
+    const stopPromise = new Promise(resolve => { recorder.onstop = resolve; });
+    scene.beginMovieRecording(outW, outH);
+    recorder.start(200);
+
+    await new Promise(resolve => {
+      let prevNow = performance.now();
+      const stepFrame = now => {
+        if (movieAbortRecord) { resolve(); return; }
+        const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+        prevNow = now;
+        movieTime = Math.min(total, movieTime + dt);
+        const framePose = evaluateMovieTimeline(movieShots, movieTime);
+        if (!framePose) { resolve(); return; }
+        if (framePose.shotIndex !== movieLastShotIndex) {
+          movieLastShotIndex = framePose.shotIndex;
+          applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
+          scene.update(state, { animate: true });
+        }
+        scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
+        scene.renderMovieFrame(recCtx, outW, outH, now);
+        drawMovieOverlay(recCtx, outW, outH, framePose);
+        moviePanel?.syncPlayback();
+
+        if (movieTime >= total) {
+          setTimeout(resolve, 120);
+          return;
+        }
+        requestAnimationFrame(stepFrame);
+      };
+      requestAnimationFrame(stepFrame);
+    });
+
+    if (recorder.state !== 'inactive') recorder.stop();
+    await stopPromise;
+
+    if (!movieAbortRecord && chunks.length > 0) {
+      const actualType = mime || chunks[0]?.type || 'video/webm';
+      const ext = actualType.includes('mp4') ? 'mp4' : 'webm';
+      const slug = spec.name.replace(/[^a-z\d]+/gi, '-').replace(/^-|-$/g, '').slice(0, 64) || 'furniture';
+      const blob = new Blob(chunks, { type: actualType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug}-teaser-${Math.round(total)}s.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showNotice(tr.t('movieRecDone', { sec: total.toFixed(1) }));
+    } else if (movieAbortRecord) {
+      showNotice(tr.t('movieRecCancelled'));
+    }
+  } catch (err) {
+    showNotice(tr.t('movieRecError', { message: err?.message || String(err) }));
+  } finally {
+    if (recStream) {
+      for (const track of recStream.getTracks()) track.stop();
+    }
+    scene.endMovieRecording();
+    movieRecording = false;
+    movieAbortRecord = false;
+    movieLastShotIndex = -1;
+
+    // Restore scene & viewer controls cleanly after recording.
+    $('lighting').value = savedLighting;
+    scene.setLighting(savedLighting);
+    xrayEnabled = savedXray;
+    $('xray-toggle').setAttribute('aria-pressed', String(xrayEnabled));
+    scene.setXray(xrayEnabled);
+    accessEnabled = savedAccess;
+    $('access-toggle').setAttribute('aria-pressed', String(accessEnabled));
+    scene.setAccessibility(accessEnabled);
+    Object.assign(state.joints, savedJoints);
+    Object.assign(state.switches, savedSwitches);
+    state.person.visible = savedPersonVis;
+    if (!savedPersonAuto && personAutoRunning) stopPersonAuto({ quiet: true });
+    scene.update(state, { animate: false });
+    scene.setCameraPose(savedPose);
+    inspector?.sync();
+    moviePanel?.sync();
+  }
+}
+
+const movieCtrl = {
+  getShots: () => movieShots,
+  getTime: () => movieTime,
+  getActiveShotIndex: () => evaluateMovieTimeline(movieShots, movieTime)?.shotIndex ?? 0,
+  isPlaying: () => moviePlaying,
+  isRecording: () => movieRecording,
+  getTeaserSeconds: () => movieTeaserSeconds,
+  getTeaserStyle: () => movieTeaserStyle,
+  getResolution: () => movieResolution,
+  setResolution: r => { movieResolution = r === '1080p' ? '1080p' : '720p'; },
+  getIncludeOverlay: () => movieIncludeOverlay,
+  setIncludeOverlay: v => { movieIncludeOverlay = Boolean(v); },
+  generateTeaser(seconds, style) {
+    stopMovie({ quiet: true });
+    movieTeaserSeconds = seconds;
+    movieTeaserStyle = style;
+    const res = generateAutoTeaser({ totalSeconds: seconds, style, spec });
+    movieShots = res.shots;
+    movieTime = 0;
+    movieLastShotIndex = -1;
+    if (scene && movieShots.length) seekMovie(0, { applyAction: true });
+    showNotice(tr.t('movieNoticeGenerated', { sec: res.totalSeconds.toFixed(1), count: movieShots.length }));
+  },
+  addPresetShot(animId) {
+    stopMovie({ quiet: true });
+    movieShots = [...movieShots, createShotFromPreset(animId)];
+    moviePanel?.sync();
+  },
+  captureViewAsShot() {
+    stopMovie({ quiet: true });
+    const pose = scene?.getCameraPose?.() || { yawDeg: 28, pitchDeg: 18, zoom: 1 };
+    movieShots = [...movieShots, createShotFromCameraPose(pose)];
+    showNotice(tr.t('movieNoticeCaptured'));
+  },
+  capturePoseIntoShot(index, endKey) {
+    if (!movieShots[index]) return;
+    const pose = scene?.getCameraPose?.();
+    if (!pose) return;
+    const patch = endKey === 'start'
+      ? { animation: 'custom', startYaw: pose.yawDeg, startPitch: pose.pitchDeg, startZoom: pose.zoom }
+      : { animation: 'custom', endYaw: pose.yawDeg, endPitch: pose.pitchDeg, endZoom: pose.zoom };
+    movieShots = movieShots.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    showNotice(tr.t('movieNoticeCaptured'));
+  },
+  updateShot(index, patch) {
+    if (!movieShots[index]) return;
+    movieShots = movieShots.map((s, i) => (i === index ? { ...s, ...patch } : s));
+  },
+  moveShot(index, delta) {
+    const next = index + delta;
+    if (next < 0 || next >= movieShots.length) return;
+    stopMovie({ quiet: true });
+    const copy = [...movieShots];
+    const [item] = copy.splice(index, 1);
+    copy.splice(next, 0, item);
+    movieShots = copy;
+  },
+  duplicateShot(index) {
+    if (!movieShots[index]) return;
+    stopMovie({ quiet: true });
+    const copy = [...movieShots];
+    const cloned = createShotFromPreset(copy[index].animation, { ...copy[index], id: undefined });
+    copy.splice(index + 1, 0, cloned);
+    movieShots = copy;
+  },
+  deleteShot(index) {
+    if (!movieShots[index]) return;
+    stopMovie({ quiet: true });
+    movieShots = movieShots.filter((_, i) => i !== index);
+    movieTime = Math.min(movieTime, getSequenceDuration(movieShots));
+  },
+  seek: sec => seekMovie(sec, { applyAction: true }),
+  seekToShot(index) {
+    if (!movieShots[index]) return;
+    let offset = 0;
+    for (let i = 0; i < index; i++) offset += movieShots[i].durationSec;
+    seekMovie(offset, { applyAction: true });
+  },
+  play: playMovie,
+  stop: () => stopMovie(),
+  record: recordMovie,
+  stopRecording: () => { movieAbortRecord = true; }
+};
+
 function applyStaticStrings() {
   document.documentElement.lang = tr.lang;
   document.documentElement.dir = tr.dir;
@@ -370,6 +773,7 @@ function applyStaticStrings() {
   $('mode-group').setAttribute('aria-label', tr.t('categoryGroup'));
   $('furniture-tab').textContent = tr.t('tabFurniture');
   $('person-tab').textContent = tr.t('tabPerson');
+  $('movie-tab').textContent = tr.t('tabMovie');
   $('reset').textContent = tr.t('resetDefaults');
 
   $('export-title').textContent = tr.t('exportTitle');
@@ -411,6 +815,7 @@ function applyLanguage(nextLang, { announce = false } = {}) {
   tr = createTranslator(lang);
   applyStaticStrings();
   controls('immediate', { openSections, selectedSlot });
+  moviePanel?.setTranslator(tr);
   scene?.setLocale(makeStudioLocale(tr));
   if (lastHoverInfo) renderHoverPill(lastHoverInfo);
   if (exportDialog.open) updateExportDims();
@@ -421,12 +826,12 @@ $('lang-he').addEventListener('click', () => { if (lang !== 'he') applyLanguage(
 $('lang-en').addEventListener('click', () => { if (lang !== 'en') applyLanguage('en', { announce: true }); });
 
 function selectInspector(key) {
-  for (const other of ['furniture', 'person']) {
+  for (const other of ['furniture', 'person', 'movie']) {
     $(other).hidden = other !== key;
     $(`${other}-tab`).setAttribute('aria-pressed', String(other === key));
   }
 }
-for (const key of ['furniture', 'person']) {
+for (const key of ['furniture', 'person', 'movie']) {
   $(`${key}-tab`).addEventListener('click', () => selectInspector(key));
 }
 
@@ -466,6 +871,7 @@ function applyPresentation() {
 }
 
 $('reset').addEventListener('click', () => {
+  stopMovie({ quiet: true });
   stopPersonAuto({ resetPos: true, quiet: true });
   if (presentation) {
     state = defaultState();
@@ -654,6 +1060,7 @@ function updateExportDims() {
 
 $('export-png').addEventListener('click', () => {
   if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
+  stopMovie({ quiet: true });
   $('exp-guides').checked = state.showDimensions;
   updateExportDims();
   exportDialog.showModal();
@@ -696,6 +1103,7 @@ $('quick-png').addEventListener('click', async e => {
 
 $('spec-sheet').addEventListener('click', async () => {
   if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
+  stopMovie({ quiet: true });
   const btn = $('spec-sheet');
   btn.disabled = true;
   showNotice(tr.t('specSheetGenerating'));
@@ -771,6 +1179,7 @@ $('file').addEventListener('change', async e => {
     const saved = JSON.parse(await file.text());
     if (saved?.format !== 'form-study/setup@1' || saved.model !== identity) throw new Error(tr.t('errWrongModel'));
     const next = validateState(spec, saved.state);
+    stopMovie({ quiet: true });
     stopPersonAuto({ resetPos: true, quiet: true });
     state = next;
     controls();
@@ -1057,6 +1466,7 @@ window.addEventListener('resize', closeContextMenu);
 
 applyStaticStrings();
 controls();
+moviePanel = mountMoviePanel($('movie'), spec, tr, movieCtrl);
 if (presentation) applyPresentation();
 const cameras = [...document.querySelectorAll('.camera-bar button,.camera-bar select')];
 for (const c of cameras) c.setAttribute('aria-disabled', 'true');
