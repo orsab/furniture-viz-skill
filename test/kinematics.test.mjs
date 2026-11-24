@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-import { createKinematics, makePersonOBB, stepPhysicsSubstep } from '../lib/kinematics.mjs';
+import {
+  createKinematics,
+  makePersonOBB,
+  planConflictFreeWaveTargets,
+  planJointClearance,
+  planSafeOpenAll,
+  stepPhysicsSubstep
+} from '../lib/kinematics.mjs';
+import { getOrderedWaveJoints } from '../app/movie.mjs';
 
 function makeCabinetWithOpposingDoors() {
   // Door A hinges at X=-200, Z=200 (spans X[-200..-10], Z[182..200]), swings outward +Z (-75 deg).
@@ -286,4 +294,68 @@ test('person 3D collision OBB stops opening door upon contact and clears outside
   kinW.setDimensionsAndOptions({ width: 4250, height: 2740, depth: 1810 }, { 'preview-scene': 'Joinery only' });
   const closeMidArc = makePersonOBB({ x: -120, z: 320, yaw: Math.PI, height: 1760, build: 'regular', character: 'male', seated: false });
   assert.equal(kinW.isPersonClearOfJointSweep('b-door-2', 0, 1, { 'b-door-2': 0 }, closeMidArc, { pad: 65 }), false);
+});
+
+test('planJointClearance, planSafeOpenAll, and planConflictFreeWaveTargets let every door and drawer open without colliding', async () => {
+  const v4 = JSON.parse(await readFile(new URL('../private/primary-bedroom-joinery-v4.json', import.meta.url), 'utf8'));
+  const kin = createKinematics(v4);
+  kin.setDimensionsAndOptions({ width: 4250, height: 2740, depth: 1810 }, { 'preview-scene': 'Joinery only' });
+  const closed = Object.fromEntries(v4.joints.map(j => [j.id, 0]));
+
+  // Opening b-door-3 when b-door-2 is wide open must clear b-door-2 so b-door-3 reaches 100%
+  const c1 = planJointClearance(kin, v4.joints, { ...closed, 'b-door-2': 1 }, 'b-door-3', 1);
+  assert.equal(c1.updates['b-door-3'], 1);
+  assert.ok(c1.pos['b-door-2'] < 1);
+  const r1 = kin.resolveJointMotion('b-door-3', 0, 1, c1.pos, { ignorePerson: true });
+  assert.equal(r1.blocked, false);
+  assert.equal(r1.progress, 1);
+
+  // Opening b-door-1 when a-door-2 is open clears a-door-2 and reaches 100%
+  const c2 = planJointClearance(kin, v4.joints, { ...closed, 'a-door-2': 1 }, 'b-door-1', 1);
+  assert.equal(c2.updates['b-door-1'], 1);
+  assert.equal(c2.pos['a-door-2'], 0);
+  assert.equal(kin.resolveJointMotion('b-door-1', 0, 1, c2.pos, { ignorePerson: true }).progress, 1);
+
+  // Opening internal drawer b-left-drawer-0 when b-door-1 is closed & a-door-2 is open clears a-door-2, opens b-door-1, and opens drawer 100%
+  const c3 = planJointClearance(kin, v4.joints, { ...closed, 'a-door-2': 1 }, 'b-left-drawer-0', 1);
+  assert.equal(c3.pos['b-door-1'], 1);
+  assert.equal(c3.pos['b-left-drawer-0'], 1);
+  assert.equal(kin.resolveJointMotion('b-left-drawer-0', 0, 1, c3.pos, { ignorePerson: true }).progress, 1);
+
+  // Opening nested mini-fridge-door when b-door-3 is closed opens b-door-3 and mini-fridge-door to 100%
+  const c4 = planJointClearance(kin, v4.joints, closed, 'mini-fridge-door', 1);
+  assert.equal(c4.pos['b-door-3'], 1);
+  assert.equal(c4.pos['mini-fridge-door'], 1);
+  assert.equal(kin.resolveJointMotion('mini-fridge-door', 0, 1, { ...closed, 'b-door-3': 1 }, { ignorePerson: true }).progress, 1);
+
+  // planSafeOpenAll opens all exterior hinge/flap doors cleanly with zero physics collisions
+  const safeAll = planSafeOpenAll(kin, v4.joints, closed);
+  const safeJointMap = new Map(v4.joints.map(def => [def.id, { id: def.id, label: def.label, def, current: 0, target: safeAll[def.id] ?? 0, velocity: 0 }]));
+  const safeCollisions = [];
+  for (let step = 0; step < 300; step++) {
+    const res = stepPhysicsSubstep(kin, safeJointMap, 1 / 60);
+    for (const col of res.collisions) safeCollisions.push(col);
+  }
+  assert.deepEqual(safeCollisions, []);
+  for (const j of v4.joints) {
+    if (j.type === 'hinge' || j.type === 'flap') {
+      if (j.id === 'mini-fridge-door') continue; // nested behind b-door-3
+      assert.ok(safeJointMap.get(j.id).current >= 0.4, `Expected ${j.id} >= 0.40 in safe open all, got ${safeJointMap.get(j.id).current}`);
+    }
+  }
+
+  // Conflict-free sequential wave opens every single door (including mini-fridge-door) to >= 95% peak travel!
+  const waveIds = getOrderedWaveJoints(v4);
+  const waveJointMap = new Map(v4.joints.map(def => [def.id, { id: def.id, label: def.label, def, current: 0, target: 0, velocity: 0 }]));
+  const peak = Object.fromEntries(waveIds.map(id => [id, 0]));
+  for (let f = 0; f <= 480; f++) {
+    const posNow = Object.fromEntries([...waveJointMap.values()].map(j => [j.id, j.current]));
+    const targets = planConflictFreeWaveTargets(kin, waveIds, f / 480, posNow, 'openDoorsWave');
+    for (const [id, val] of Object.entries(targets)) waveJointMap.get(id).target = val;
+    stepPhysicsSubstep(kin, waveJointMap, 1 / 60);
+    for (const id of waveIds) peak[id] = Math.max(peak[id], waveJointMap.get(id).current);
+  }
+  for (const id of waveIds) {
+    assert.ok(peak[id] >= 0.95, `Expected ${id} to reach >= 0.95 during openDoorsWave, peak was ${peak[id].toFixed(3)}`);
+  }
 });

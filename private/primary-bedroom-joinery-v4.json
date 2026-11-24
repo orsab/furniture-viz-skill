@@ -394,6 +394,17 @@
         -279
       ],
       "travel": 90
+    },
+    {
+      "id": "mini-fridge-door",
+      "label": "B · mini fridge door",
+      "type": "hinge",
+      "pivot": [
+        36,
+        333,
+        -388
+      ],
+      "travel": -95
     }
   ],
   "switches": [
@@ -2103,17 +2114,17 @@
       "asset": null
     },
     {
-      "id": "mini-fridge",
+      "id": "mini-fridge-body",
       "shape": "box",
       "size": [
-        384,
+        316,
         510,
-        445
+        421
       ],
       "center": [
-        152,
+        194,
         333,
-        -610
+        -622
       ],
       "rotation": [
         0,
@@ -2126,6 +2137,29 @@
       "asset": null
     },
     {
+      "id": "mini-fridge-door",
+      "shape": "box",
+      "size": [
+        316,
+        510,
+        22
+      ],
+      "center": [
+        194,
+        333,
+        -399
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "dark",
+      "joint": "mini-fridge-door",
+      "when": [],
+      "asset": null
+    },
+    {
       "id": "mini-fridge-pull",
       "shape": "box",
       "size": [
@@ -2134,9 +2168,9 @@
         30
       ],
       "center": [
-        306,
+        320,
         480,
-        -370
+        -373
       ],
       "rotation": [
         0,
@@ -2144,7 +2178,7 @@
         0
       ],
       "slot": "bronze",
-      "joint": null,
+      "joint": "mini-fridge-door",
       "when": [],
       "asset": null
     },

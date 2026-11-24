@@ -135,7 +135,7 @@ const SURFACE_KEY = {
   glass: 'surfaceGlass'
 };
 
-export function mountInspector(furniture, person, spec, state, onChange, tr, preserved = null, lightingCtrl = null, personCtrl = null) {
+export function mountInspector(furniture, person, spec, state, onChange, tr, preserved = null, lightingCtrl = null, personCtrl = null, jointsCtrl = null) {
   furniture.replaceChildren();
   person.replaceChildren();
   const visibility = [];
@@ -489,16 +489,77 @@ export function mountInspector(furniture, person, spec, state, onChange, tr, pre
   if (spec.joints.length) {
     const { body } = section(furniture, 'joints', tr.t('doorsAndMovement'), true, openSet);
     const row = el('div', 'joint-bulk');
-    for (const [label, target] of [['openAll', 1], ['closeAll', 0]]) {
-      const button = el('button', 'chip-button', tr.t(label));
-      button.type = 'button';
-      button.addEventListener('click', () => {
-        for (const { id } of spec.joints) state.joints[id] = target;
+    const openBtn = el('button', 'chip-button', tr.t('openAll'));
+    openBtn.type = 'button';
+    openBtn.addEventListener('click', () => {
+      if (jointsCtrl?.onOpenAll) {
+        jointsCtrl.onOpenAll();
+      } else {
+        for (const { id } of spec.joints) state.joints[id] = 1;
         onChange('animate');
-      });
-      row.append(button);
-    }
+      }
+    });
+    const closeBtn = el('button', 'chip-button', tr.t('closeAll'));
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => {
+      if (jointsCtrl?.onCloseAll) {
+        jointsCtrl.onCloseAll();
+      } else {
+        for (const { id } of spec.joints) state.joints[id] = 0;
+        onChange('animate');
+      }
+    });
+    row.append(openBtn, closeBtn);
     body.append(row);
+
+    const doorJoints = spec.joints.filter(j => j.type === 'hinge' || j.type === 'flap');
+    const otherJoints = spec.joints.filter(j => j.type !== 'hinge' && j.type !== 'flap');
+
+    const appendJointRows = (targetEl, list) => {
+      for (const j of list) {
+        const jRow = el('div', 'joint-row');
+        const labelSpan = el('span', 'joint-row-label', tr.term(j.label));
+        const toggleBtn = el('button', 'chip-button joint-row-btn', '');
+        toggleBtn.type = 'button';
+        const syncJointBtn = () => {
+          const isOpen = (state.joints[j.id] ?? 0) > 0.15;
+          toggleBtn.setAttribute('aria-pressed', String(isOpen));
+          toggleBtn.textContent = tr.t(isOpen ? 'jointCloseBtn' : 'jointOpenBtn');
+        };
+        syncJointBtn();
+        toggleBtn.addEventListener('click', () => {
+          const isOpen = (state.joints[j.id] ?? 0) > 0.15;
+          const next = isOpen ? 0 : 1;
+          if (jointsCtrl?.onToggleJoint) {
+            jointsCtrl.onToggleJoint(j.id, next);
+          } else {
+            state.joints[j.id] = next;
+            onChange('animate');
+          }
+          syncJointBtn();
+        });
+        syncers.push(syncJointBtn);
+        jRow.append(labelSpan, toggleBtn);
+        targetEl.append(jRow);
+      }
+    };
+
+    const mainList = el('div', 'joint-list');
+    appendJointRows(mainList, doorJoints.length ? doorJoints : spec.joints);
+    body.append(mainList);
+
+    if (doorJoints.length && otherJoints.length) {
+      if (spec.joints.length <= 6) {
+        appendJointRows(mainList, otherJoints);
+      } else {
+        const drawerGroup = el('details', 'joint-subdetails');
+        drawerGroup.append(el('summary', null, tr.t('drawersSubgroup', { count: otherJoints.length })));
+        const drawerList = el('div', 'joint-list');
+        appendJointRows(drawerList, otherJoints);
+        drawerGroup.append(drawerList);
+        body.append(drawerGroup);
+      }
+    }
   }
 
   if (spec.switches?.length) {

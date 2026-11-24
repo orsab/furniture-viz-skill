@@ -2,12 +2,16 @@ import { initialState, validateState } from '../lib/state.mjs';
 import { createStudio } from './studio.mjs';
 import { mountInspector } from './inspector.mjs';
 import {
+  computeJointWaveTargets,
   createShotFromCameraPose,
   createShotFromPreset,
   evaluateMovieTimeline,
   generateAutoTeaser,
+  generateRandomTeaser,
+  getOrderedWaveJoints,
   getSequenceDuration
 } from './movie.mjs';
+import { muxAvcToMp4 } from './mp4-muxer.mjs';
 import { mountMoviePanel } from './movie-ui.mjs';
 import { createTranslator } from './i18n.mjs';
 import { ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
@@ -114,6 +118,7 @@ let currentSheetModel = null;
 let currentSheetViews = null;
 
 // Movie / teaser state
+const orderedWaveJoints = getOrderedWaveJoints(spec);
 let movieTeaserSeconds = 12;
 let movieTeaserStyle = 'showcase';
 let movieShots = generateAutoTeaser({ totalSeconds: movieTeaserSeconds, style: movieTeaserStyle, spec }).shots;
@@ -123,8 +128,10 @@ let movieAbortRecord = false;
 let movieTime = 0;
 let movieLastShotIndex = -1;
 let movieRaf = 0;
+let movieFormat = 'mp4';
 let movieResolution = '720p';
 let movieIncludeOverlay = true;
+let movieRecordPct = 0;
 let moviePanel = null;
 
 for (const preset of ROOM_WALL_PRESETS) {
@@ -268,8 +275,39 @@ const personCtrl = {
   onToggleAccess: val => toggleAccessibility(val)
 };
 
+function setJointSafely(id, goal, { animate = true } = {}) {
+  const updates = scene?.planJointToggle?.(id, goal) || { [id]: goal };
+  Object.assign(state.joints, updates);
+  inspector?.sync();
+  paint(animate ? 'animate' : 'immediate');
+}
+
+function openAllSafely({ animate = true } = {}) {
+  const targets = scene?.planOpenAllJoints?.();
+  if (targets) {
+    Object.assign(state.joints, targets);
+  } else {
+    const hasPrimary = spec.joints.some(j => j.type === 'hinge' || j.type === 'flap');
+    for (const j of spec.joints) {
+      if (!hasPrimary || j.type === 'hinge' || j.type === 'flap') state.joints[j.id] = 1;
+    }
+  }
+  inspector?.sync();
+  paint(animate ? 'animate' : 'immediate');
+}
+
+const jointsCtrl = {
+  onToggleJoint: (id, goal) => setJointSafely(id, goal, { animate: true }),
+  onOpenAll: () => openAllSafely({ animate: true }),
+  onCloseAll: () => {
+    for (const j of spec.joints) state.joints[j.id] = 0;
+    inspector?.sync();
+    paint('animate');
+  }
+};
+
 function controls(mode = 'immediate', preserved = null) {
-  inspector = mountInspector($('furniture'), $('person'), spec, state, paint, tr, preserved, lightingCtrl, personCtrl);
+  inspector = mountInspector($('furniture'), $('person'), spec, state, paint, tr, preserved, lightingCtrl, personCtrl, jointsCtrl);
   paint(mode);
 }
 
@@ -285,12 +323,7 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
     $('access-toggle').setAttribute('aria-pressed', 'false');
     scene?.setAccessibility(false);
   } else if (actionId === 'openDoors') {
-    const hasPrimary = spec.joints.some(j => j.type === 'hinge' || j.type === 'flap');
-    for (const j of spec.joints) {
-      if (!hasPrimary || j.type === 'hinge' || j.type === 'flap') state.joints[j.id] = 1;
-    }
-    inspector?.sync();
-    paint(animate ? 'animate' : 'immediate');
+    openAllSafely({ animate });
   } else if (actionId === 'closeDoors') {
     for (const j of spec.joints) state.joints[j.id] = 0;
     inspector?.sync();
@@ -310,6 +343,27 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
     for (const sw of spec.switches ?? []) state.switches[sw.id] = true;
     inspector?.sync();
     paint(animate ? 'animate' : 'immediate');
+  } else if (actionId === 'openDoorsWave') {
+    // Initial step applies immediately at shot start; applyShotWaveAction drives subsequent doors sequentially.
+    if (orderedWaveJoints.length > 0) {
+      const firstId = orderedWaveJoints[0];
+      if (state.joints[firstId] !== 1) {
+        state.joints[firstId] = 1;
+        inspector?.sync();
+        paint(animate ? 'animate' : 'immediate');
+      }
+    }
+  } else if (actionId === 'closeDoorsWave') {
+    if (orderedWaveJoints.length > 0) {
+      let changed = false;
+      for (const id of orderedWaveJoints) {
+        if (state.joints[id] !== 1) { state.joints[id] = 1; changed = true; }
+      }
+      if (changed) {
+        inspector?.sync();
+        paint('immediate');
+      }
+    }
   } else if (actionId === 'personWalk') {
     startPersonAuto();
   } else if (actionId === 'hidePerson') {
@@ -320,6 +374,26 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
   }
 }
 
+function applyShotWaveAction(shot, localProgress, { animate = true, syncScene = false } = {}) {
+  if (!shot || (shot.sceneAction !== 'openDoorsWave' && shot.sceneAction !== 'closeDoorsWave')) return false;
+  if (!orderedWaveJoints.length) return false;
+  const targets = scene?.planWaveJoints?.(orderedWaveJoints, localProgress, shot.sceneAction)
+    || computeJointWaveTargets(orderedWaveJoints, localProgress, shot.sceneAction);
+  let changed = false;
+  for (const [id, val] of Object.entries(targets)) {
+    if (Math.abs((state.joints[id] ?? 0) - val) > 0.01) {
+      state.joints[id] = val;
+      changed = true;
+    }
+  }
+  if (changed) {
+    inspector?.sync();
+    if (syncScene) scene?.update(state, { animate });
+    else paint(animate ? 'animate' : 'immediate');
+  }
+  return changed;
+}
+
 function stopMovie({ quiet = false } = {}) {
   const wasPlaying = moviePlaying;
   moviePlaying = false;
@@ -328,6 +402,7 @@ function stopMovie({ quiet = false } = {}) {
     movieRaf = 0;
   }
   movieLastShotIndex = -1;
+  scene?.setMovieMode?.(false);
   moviePanel?.syncPlayback();
   if (!quiet && wasPlaying) showNotice(tr.t('movieNoticeStopped'));
 }
@@ -343,7 +418,14 @@ function seekMovie(sec, { applyAction = true } = {}) {
     movieLastShotIndex = framePose.shotIndex;
     applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
   }
-  scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
+  if (applyAction) applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true });
+  scene.setCameraPose({
+    yawDeg: framePose.yawDeg,
+    pitchDeg: framePose.pitchDeg,
+    zoom: framePose.zoom,
+    cameraMode: framePose.cameraMode,
+    localProgress: framePose.localProgress
+  });
   moviePanel?.syncPlayback();
 }
 
@@ -354,6 +436,7 @@ function playMovie() {
   if (movieTime >= total - 0.04) movieTime = 0;
   moviePlaying = true;
   movieLastShotIndex = -1;
+  scene.setMovieMode?.(true);
   moviePanel?.sync();
   showNotice(tr.t('movieNoticePlaying'));
 
@@ -369,12 +452,20 @@ function playMovie() {
       movieLastShotIndex = framePose.shotIndex;
       applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
     }
-    scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
+    applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true });
+    scene.setCameraPose({
+      yawDeg: framePose.yawDeg,
+      pitchDeg: framePose.pitchDeg,
+      zoom: framePose.zoom,
+      cameraMode: framePose.cameraMode,
+      localProgress: framePose.localProgress
+    });
     moviePanel?.syncPlayback();
 
     if (movieTime >= total) {
       moviePlaying = false;
       movieRaf = 0;
+      scene.setMovieMode?.(false);
       moviePanel?.sync();
       showNotice(tr.t('movieNoticeStopped'));
       return;
@@ -384,16 +475,50 @@ function playMovie() {
   movieRaf = requestAnimationFrame(tick);
 }
 
-function pickRecorderMime() {
+async function probeWebCodecsH264(width, height, bitrate, fps = 30) {
+  if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') return null;
+  if (typeof VideoEncoder.isConfigSupported !== 'function') return null;
+  const codecs = ['avc1.640028', 'avc1.4d0028', 'avc1.420028', 'avc1.4d001f', 'avc1.42001f'];
+  for (const codec of codecs) {
+    try {
+      const cfg = {
+        codec,
+        width,
+        height,
+        bitrate,
+        framerate: fps,
+        avc: { format: 'avc' }
+      };
+      const support = await VideoEncoder.isConfigSupported(cfg);
+      if (support?.supported) return support.config || cfg;
+    } catch {
+      // Try next H.264 profile/level
+    }
+  }
+  return null;
+}
+
+function pickRecorderMime(preferredFormat = 'mp4') {
   if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = [
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm',
+  if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  const mp4Candidates = [
+    'video/mp4;codecs=avc1.640028',
+    'video/mp4;codecs=avc1.4d4028',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=avc1',
+    'video/mp4;codecs=h264',
     'video/mp4'
   ];
-  if (typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  return candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
+  const webmCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  if (preferredFormat === 'mp4') {
+    const mp4Hit = mp4Candidates.find(m => MediaRecorder.isTypeSupported(m));
+    if (mp4Hit) return mp4Hit;
+  }
+  return webmCandidates.find(m => MediaRecorder.isTypeSupported(m)) || mp4Candidates.find(m => MediaRecorder.isTypeSupported(m)) || '';
 }
 
 function drawMovieOverlay(ctx, w, h, framePose) {
@@ -443,7 +568,14 @@ function drawMovieOverlay(ctx, w, h, framePose) {
 async function recordMovie() {
   if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
   if (!movieShots.length || movieRecording) return;
-  if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') {
+  const fps = 30;
+  const outW = movieResolution === '1080p' ? 1920 : 1280;
+  const outH = movieResolution === '1080p' ? 1080 : 720;
+  const bitrate = outW >= 1920 ? 8_000_000 : 5_000_000;
+
+  const h264Config = movieFormat === 'mp4' ? await probeWebCodecsH264(outW, outH, bitrate, fps) : null;
+  const hasMediaRecorder = typeof MediaRecorder !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+  if (!h264Config && !hasMediaRecorder) {
     showNotice(tr.t('movieRecUnsupported'));
     return;
   }
@@ -451,9 +583,6 @@ async function recordMovie() {
   stopMovie({ quiet: true });
   const total = getSequenceDuration(movieShots);
   if (!(total > 0)) return;
-
-  const outW = movieResolution === '1080p' ? 1920 : 1280;
-  const outH = movieResolution === '1080p' ? 1080 : 720;
 
   const savedLighting = $('lighting').value;
   const savedXray = xrayEnabled;
@@ -467,7 +596,9 @@ async function recordMovie() {
   movieRecording = true;
   movieAbortRecord = false;
   movieTime = 0;
+  movieRecordPct = 0;
   movieLastShotIndex = -1;
+  scene.setMovieMode?.(true);
   moviePanel?.sync();
   showNotice(tr.t('movieRecStarted', { sec: total.toFixed(1) }));
 
@@ -475,68 +606,196 @@ async function recordMovie() {
   recCanvas.width = outW;
   recCanvas.height = outH;
   const recCtx = recCanvas.getContext('2d');
+  const slug = spec.name.replace(/[^a-z\d]+/gi, '-').replace(/^-|-$/g, '').slice(0, 64) || 'furniture';
 
   let recStream = null;
-  let recorder = null;
-  const chunks = [];
-  let mime = '';
+  let encoder = null;
+  let exportedViaWebCodecs = false;
 
   try {
-    mime = pickRecorderMime();
-    recStream = recCanvas.captureStream(30);
-    recorder = mime
-      ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: outW >= 1920 ? 8_000_000 : 5_000_000 })
-      : new MediaRecorder(recStream);
-    recorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
-
-    const stopPromise = new Promise(resolve => { recorder.onstop = resolve; });
     scene.beginMovieRecording(outW, outH);
-    recorder.start(200);
 
-    await new Promise(resolve => {
-      let prevNow = performance.now();
-      const stepFrame = now => {
-        if (movieAbortRecord) { resolve(); return; }
-        const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
-        prevNow = now;
-        movieTime = Math.min(total, movieTime + dt);
-        const framePose = evaluateMovieTimeline(movieShots, movieTime);
-        if (!framePose) { resolve(); return; }
-        if (framePose.shotIndex !== movieLastShotIndex) {
-          movieLastShotIndex = framePose.shotIndex;
-          applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
-          scene.update(state, { animate: true });
+    // 1. Primary path for MP4: deterministic offline WebCodecs H.264 + zero-dependency MP4 muxer.
+    if (h264Config) {
+      let avcDecoderConfig = null;
+      const samples = [];
+      let encodeFailure = null;
+      encoder = new VideoEncoder({
+        output(chunk, meta) {
+          if (!avcDecoderConfig && meta?.decoderConfig?.description) {
+            const desc = meta.decoderConfig.description;
+            avcDecoderConfig = ArrayBuffer.isView(desc)
+              ? new Uint8Array(desc.buffer.slice(desc.byteOffset, desc.byteOffset + desc.byteLength))
+              : new Uint8Array(desc.slice(0));
+          }
+          const buf = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(buf);
+          samples.push({
+            data: buf,
+            durationUs: chunk.duration || Math.round(1_000_000 / fps),
+            isKey: chunk.type === 'key'
+          });
+        },
+        error(err) {
+          encodeFailure = err;
         }
-        scene.setCameraPose({ yawDeg: framePose.yawDeg, pitchDeg: framePose.pitchDeg, zoom: framePose.zoom });
-        scene.renderMovieFrame(recCtx, outW, outH, now);
-        drawMovieOverlay(recCtx, outW, outH, framePose);
-        moviePanel?.syncPlayback();
+      });
 
-        if (movieTime >= total) {
-          setTimeout(resolve, 120);
-          return;
+      try {
+        encoder.configure(h264Config);
+        const totalFrames = Math.max(1, Math.round(total * fps));
+        const frameDurationUs = Math.round(1_000_000 / fps);
+        const fixedDt = 1 / fps;
+        let simNow = performance.now();
+
+        for (let i = 0; i < totalFrames; i++) {
+          if (movieAbortRecord || encodeFailure) break;
+          movieTime = Math.min(total, i / fps);
+          const framePose = evaluateMovieTimeline(movieShots, movieTime);
+          if (!framePose) break;
+          if (framePose.shotIndex !== movieLastShotIndex) {
+            movieLastShotIndex = framePose.shotIndex;
+            applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
+            scene.update(state, { animate: true });
+          }
+          applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true, syncScene: true });
+          scene.setCameraPose({
+            yawDeg: framePose.yawDeg,
+            pitchDeg: framePose.pitchDeg,
+            zoom: framePose.zoom,
+            cameraMode: framePose.cameraMode,
+            localProgress: framePose.localProgress
+          });
+          simNow += fixedDt * 1000;
+          scene.renderMovieFrame(recCtx, outW, outH, simNow, fixedDt);
+          drawMovieOverlay(recCtx, outW, outH, framePose);
+
+          while (encoder.encodeQueueSize > 8 && !movieAbortRecord && !encodeFailure) {
+            await new Promise(r => setTimeout(r, 8));
+          }
+          if (movieAbortRecord || encodeFailure) break;
+
+          const vf = new VideoFrame(recCanvas, {
+            timestamp: i * frameDurationUs,
+            duration: frameDurationUs
+          });
+          try {
+            encoder.encode(vf, { keyFrame: i === 0 || i % fps === 0 });
+          } finally {
+            vf.close();
+          }
+
+          movieRecordPct = Math.round(((i + 1) / totalFrames) * 100);
+          moviePanel?.syncPlayback();
+          // Yield to browser animation loop so UI updates & Stop click remain responsive.
+          await new Promise(r => requestAnimationFrame(r));
         }
-        requestAnimationFrame(stepFrame);
-      };
-      requestAnimationFrame(stepFrame);
-    });
 
-    if (recorder.state !== 'inactive') recorder.stop();
-    await stopPromise;
+        if (!movieAbortRecord && !encodeFailure) {
+          await encoder.flush();
+          if (avcDecoderConfig && samples.length > 0) {
+            const mp4Bytes = muxAvcToMp4({ width: outW, height: outH, fps, avcDecoderConfig, samples });
+            const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${slug}-teaser-${Math.round(total)}s.mp4`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            showNotice(tr.t('movieRecDoneFmt', { sec: total.toFixed(1), fmt: 'MP4' }));
+            exportedViaWebCodecs = true;
+          }
+        }
+      } catch {
+        // Fall through cleanly to MediaRecorder if hardware H.264 encoder rejects runtime frames
+      } finally {
+        try {
+          if (encoder && encoder.state !== 'closed') encoder.close();
+        } catch {
+          // Ignore already-closed encoder
+        }
+        encoder = null;
+      }
+    }
 
-    if (!movieAbortRecord && chunks.length > 0) {
-      const actualType = mime || chunks[0]?.type || 'video/webm';
-      const ext = actualType.includes('mp4') ? 'mp4' : 'webm';
-      const slug = spec.name.replace(/[^a-z\d]+/gi, '-').replace(/^-|-$/g, '').slice(0, 64) || 'furniture';
-      const blob = new Blob(chunks, { type: actualType });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${slug}-teaser-${Math.round(total)}s.${ext}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showNotice(tr.t('movieRecDone', { sec: total.toFixed(1) }));
-    } else if (movieAbortRecord) {
+    // 2. Real-time MediaRecorder path (for WebM selection or when WebCodecs H.264 is unavailable)
+    if (!exportedViaWebCodecs && !movieAbortRecord) {
+      if (!hasMediaRecorder) {
+        showNotice(tr.t('movieRecUnsupported'));
+      } else {
+        movieTime = 0;
+        movieRecordPct = 0;
+        movieLastShotIndex = -1;
+        const mime = pickRecorderMime(movieFormat);
+        const chunks = [];
+        recStream = recCanvas.captureStream(fps);
+        const recorder = mime
+          ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: bitrate })
+          : new MediaRecorder(recStream);
+        recorder.ondataavailable = ev => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+        const stopPromise = new Promise(resolve => { recorder.onstop = resolve; });
+        recorder.start(200);
+
+        await new Promise(resolve => {
+          let prevNow = performance.now();
+          const stepFrame = now => {
+            if (movieAbortRecord) { resolve(); return; }
+            const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000));
+            prevNow = now;
+            movieTime = Math.min(total, movieTime + dt);
+            const framePose = evaluateMovieTimeline(movieShots, movieTime);
+            if (!framePose) { resolve(); return; }
+            if (framePose.shotIndex !== movieLastShotIndex) {
+              movieLastShotIndex = framePose.shotIndex;
+              applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
+              scene.update(state, { animate: true });
+            }
+            applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true, syncScene: true });
+            scene.setCameraPose({
+              yawDeg: framePose.yawDeg,
+              pitchDeg: framePose.pitchDeg,
+              zoom: framePose.zoom,
+              cameraMode: framePose.cameraMode,
+              localProgress: framePose.localProgress
+            });
+            scene.renderMovieFrame(recCtx, outW, outH, now);
+            drawMovieOverlay(recCtx, outW, outH, framePose);
+            movieRecordPct = Math.round((movieTime / total) * 100);
+            moviePanel?.syncPlayback();
+
+            if (movieTime >= total) {
+              setTimeout(resolve, 120);
+              return;
+            }
+            requestAnimationFrame(stepFrame);
+          };
+          requestAnimationFrame(stepFrame);
+        });
+
+        if (recorder.state !== 'inactive') recorder.stop();
+        await stopPromise;
+
+        if (!movieAbortRecord && chunks.length > 0) {
+          const actualType = mime || chunks[0]?.type || 'video/webm';
+          const isMp4Out = actualType.includes('mp4');
+          const ext = isMp4Out ? 'mp4' : 'webm';
+          const blob = new Blob(chunks, { type: actualType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${slug}-teaser-${Math.round(total)}s.${ext}`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          if (movieFormat === 'mp4' && !isMp4Out) {
+            showNotice(tr.t('movieRecMp4FallbackWebm'));
+          } else {
+            showNotice(tr.t('movieRecDoneFmt', { sec: total.toFixed(1), fmt: ext.toUpperCase() }));
+          }
+        }
+      }
+    }
+
+    if (movieAbortRecord) {
       showNotice(tr.t('movieRecCancelled'));
     }
   } catch (err) {
@@ -546,8 +805,10 @@ async function recordMovie() {
       for (const track of recStream.getTracks()) track.stop();
     }
     scene.endMovieRecording();
+    scene.setMovieMode?.(false);
     movieRecording = false;
     movieAbortRecord = false;
+    movieRecordPct = 0;
     movieLastShotIndex = -1;
 
     // Restore scene & viewer controls cleanly after recording.
@@ -576,8 +837,11 @@ const movieCtrl = {
   getActiveShotIndex: () => evaluateMovieTimeline(movieShots, movieTime)?.shotIndex ?? 0,
   isPlaying: () => moviePlaying,
   isRecording: () => movieRecording,
+  getRecordProgressText: () => (movieRecording ? tr.t('movieRecordingPct', { pct: movieRecordPct }) : ''),
   getTeaserSeconds: () => movieTeaserSeconds,
   getTeaserStyle: () => movieTeaserStyle,
+  getFormat: () => movieFormat,
+  setFormat: f => { movieFormat = f === 'webm' ? 'webm' : 'mp4'; },
   getResolution: () => movieResolution,
   setResolution: r => { movieResolution = r === '1080p' ? '1080p' : '720p'; },
   getIncludeOverlay: () => movieIncludeOverlay,
@@ -592,6 +856,16 @@ const movieCtrl = {
     movieLastShotIndex = -1;
     if (scene && movieShots.length) seekMovie(0, { applyAction: true });
     showNotice(tr.t('movieNoticeGenerated', { sec: res.totalSeconds.toFixed(1), count: movieShots.length }));
+  },
+  generateRandomTeaser(seconds) {
+    stopMovie({ quiet: true });
+    movieTeaserSeconds = seconds;
+    const res = generateRandomTeaser({ totalSeconds: seconds, spec });
+    movieShots = res.shots;
+    movieTime = 0;
+    movieLastShotIndex = -1;
+    if (scene && movieShots.length) seekMovie(0, { applyAction: true });
+    showNotice(tr.t('movieNoticeRandom', { sec: res.totalSeconds.toFixed(1), count: movieShots.length }));
   },
   addPresetShot(animId) {
     stopMovie({ quiet: true });
@@ -1305,9 +1579,7 @@ function handle3DInteract(action) {
     showNotice(tr.t(next ? 'noticeSwitchOn' : 'noticeSwitchOff', { label: tr.term(action.label) }));
   } else if (action.type === 'joint') {
     const next = state.joints[action.id] > 0.02 ? 0 : 1;
-    state.joints[action.id] = next;
-    inspector?.sync();
-    paint('animate');
+    setJointSafely(action.id, next, { animate: true });
     showNotice(tr.t(next ? 'noticeJointOpened' : 'noticeJointClosed', { label: tr.term(action.label) }));
   } else if (action.type === 'option') {
     const opt = spec.options.find(o => o.id === action.id);

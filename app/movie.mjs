@@ -98,7 +98,56 @@ export const CAMERA_ANIMATIONS = [
     endPitch: 17,
     startZoom: 1.0,
     endZoom: 1.0,
-    easing: 'linear'
+    easing: 'linear',
+    cameraMode: 'orbit'
+  },
+  {
+    id: 'nearGlide',
+    labelKey: 'movieAnimNearGlide',
+    startYaw: -34,
+    endYaw: 34,
+    startPitch: 11,
+    endPitch: 13,
+    startZoom: 1.58,
+    endZoom: 1.82,
+    easing: 'easeInOutCubic',
+    cameraMode: 'orbit'
+  },
+  {
+    id: 'nearInspect',
+    labelKey: 'movieAnimNearInspect',
+    startYaw: -18,
+    endYaw: 16,
+    startPitch: 9,
+    endPitch: 16,
+    startZoom: 1.75,
+    endZoom: 2.15,
+    easing: 'easeInOutCubic',
+    cameraMode: 'orbit'
+  },
+  {
+    id: 'lowHeroRise',
+    labelKey: 'movieAnimLowHeroRise',
+    startYaw: -42,
+    endYaw: 18,
+    startPitch: 4,
+    endPitch: 22,
+    startZoom: 1.24,
+    endZoom: 0.98,
+    easing: 'easeOutCubic',
+    cameraMode: 'orbit'
+  },
+  {
+    id: 'personPov',
+    labelKey: 'movieAnimPersonPov',
+    startYaw: -24,
+    endYaw: 24,
+    startPitch: -4,
+    endPitch: 6,
+    startZoom: 1.0,
+    endZoom: 1.16,
+    easing: 'easeInOutCubic',
+    cameraMode: 'personPov'
   },
   {
     id: 'custom',
@@ -109,7 +158,8 @@ export const CAMERA_ANIMATIONS = [
     endPitch: 18,
     startZoom: 1.0,
     endZoom: 1.0,
-    easing: 'easeInOutCubic'
+    easing: 'easeInOutCubic',
+    cameraMode: 'orbit'
   }
 ];
 
@@ -117,11 +167,16 @@ export const TEASER_STYLES = [
   { id: 'showcase', labelKey: 'movieStyleShowcase' },
   { id: 'interior', labelKey: 'movieStyleInterior' },
   { id: 'dayToEvening', labelKey: 'movieStyleDayToEvening' },
-  { id: 'turntable', labelKey: 'movieStyleTurntable' }
+  { id: 'turntable', labelKey: 'movieStyleTurntable' },
+  { id: 'doorCascade', labelKey: 'movieStyleDoorCascade' },
+  { id: 'nearMacro', labelKey: 'movieStyleNearMacro' },
+  { id: 'personTour', labelKey: 'movieStylePersonTour' }
 ];
 
 export const SCENE_ACTIONS = [
   { id: 'keep', labelKey: 'movieActKeep' },
+  { id: 'openDoorsWave', labelKey: 'movieActOpenDoorsWave' },
+  { id: 'closeDoorsWave', labelKey: 'movieActCloseDoorsWave' },
   { id: 'openDoors', labelKey: 'movieActOpenDoors' },
   { id: 'closeDoors', labelKey: 'movieActCloseDoors' },
   { id: 'xrayOn', labelKey: 'movieActXrayOn' },
@@ -142,6 +197,11 @@ export function getCameraPreset(animationId) {
 
 export function createShotFromPreset(animationId = 'heroOrbit', overrides = {}) {
   const preset = getCameraPreset(animationId);
+  const resolvedAnim = ANIMATION_MAP.has(animationId) ? animationId : 'heroOrbit';
+  const cameraMode = overrides.cameraMode || preset.cameraMode || (resolvedAnim === 'personPov' ? 'personPov' : 'orbit');
+  const pitchMin = cameraMode === 'personPov' ? -35 : 2;
+  const pitchMax = cameraMode === 'personPov' ? 45 : 84;
+
   const rawDuration = Number.isFinite(Number(overrides.durationSec))
     ? Number(overrides.durationSec)
     : 3.5;
@@ -151,14 +211,15 @@ export function createShotFromPreset(animationId = 'heroOrbit', overrides = {}) 
 
   const startYaw = Number.isFinite(Number(overrides.startYaw)) ? round1(Number(overrides.startYaw)) : preset.startYaw;
   const endYaw = Number.isFinite(Number(overrides.endYaw)) ? round1(Number(overrides.endYaw)) : preset.endYaw;
-  const startPitch = round1(clamp(Number.isFinite(Number(overrides.startPitch)) ? Number(overrides.startPitch) : preset.startPitch, 2, 84));
-  const endPitch = round1(clamp(Number.isFinite(Number(overrides.endPitch)) ? Number(overrides.endPitch) : preset.endPitch, 2, 84));
+  const startPitch = round1(clamp(Number.isFinite(Number(overrides.startPitch)) ? Number(overrides.startPitch) : preset.startPitch, pitchMin, pitchMax));
+  const endPitch = round1(clamp(Number.isFinite(Number(overrides.endPitch)) ? Number(overrides.endPitch) : preset.endPitch, pitchMin, pitchMax));
   const startZoom = round2(clamp(Number.isFinite(Number(overrides.startZoom)) ? Number(overrides.startZoom) : preset.startZoom, 0.45, 3.0));
   const endZoom = round2(clamp(Number.isFinite(Number(overrides.endZoom)) ? Number(overrides.endZoom) : preset.endZoom, 0.45, 3.0));
 
   return {
     id: typeof overrides.id === 'string' && overrides.id ? overrides.id : `shot-${++shotSeqCounter}`,
-    animation: ANIMATION_MAP.has(animationId) ? animationId : 'heroOrbit',
+    animation: resolvedAnim,
+    cameraMode,
     durationSec,
     startYaw,
     endYaw,
@@ -254,6 +315,60 @@ function selectTemplates(pool, shotCount) {
   return picked;
 }
 
+function parsePivotCoord(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const n = parseFloat(val);
+    if (Number.isFinite(n)) return n;
+  }
+  return 0;
+}
+
+export function getOrderedWaveJoints(spec) {
+  const joints = Array.isArray(spec?.joints) ? spec.joints : [];
+  if (joints.length === 0) return [];
+  const primary = joints.filter(j => j.type === 'hinge' || j.type === 'flap');
+  // On multi-door cabinets with internal drawers, sweep exterior doors only so internal drawers don't collide.
+  const pool = primary.length >= 3 ? primary : [...primary, ...joints.filter(j => j.type !== 'hinge' && j.type !== 'flap')];
+  const isNestedFridge = j => /fridge/i.test(j.id);
+  const exterior = pool.filter(j => !isNestedFridge(j));
+  const fridgeDoors = pool.filter(isNestedFridge);
+  const scored = exterior.map((j, idx) => {
+    const px = parsePivotCoord(j.pivot?.[0]);
+    const pz = parsePivotCoord(j.pivot?.[2]);
+    return { id: j.id, px, pz, idx };
+  });
+  scored.sort((a, b) => (a.px - b.px) || (b.pz - a.pz) || (a.idx - b.idx));
+  const ids = scored.map(item => item.id);
+  for (const fd of fridgeDoors) {
+    const anchorIdx = ids.indexOf('b-door-3');
+    if (anchorIdx >= 0) ids.splice(anchorIdx + 1, 0, fd.id);
+    else ids.push(fd.id);
+  }
+  return ids;
+}
+
+export function computeJointWaveTargets(jointIds = [], localProgress = 0, mode = 'openDoorsWave') {
+  if (!Array.isArray(jointIds) || jointIds.length === 0) return {};
+  const u = clamp(Number(localProgress) || 0, 0, 1);
+  const n = jointIds.length;
+  const out = {};
+  if (mode === 'closeDoorsWave') {
+    for (let i = 0; i < n; i++) {
+      const id = jointIds[n - 1 - i];
+      const threshold = n === 1 ? 0 : (i / n) * 0.82;
+      out[id] = u >= threshold ? 0 : 1;
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      const id = jointIds[i];
+      const threshold = n === 1 ? 0 : (i / n) * 0.82;
+      out[id] = u >= threshold ? 1 : 0;
+    }
+  }
+  return out;
+}
+
 export function generateAutoTeaser({ totalSeconds = 12, style = 'showcase', spec = null } = {}) {
   const safeStyle = TEASER_STYLES.some(s => s.id === style) ? style : 'showcase';
   const total = round1(clamp(Number(totalSeconds) || 12, MIN_TEASER_SECONDS, MAX_TEASER_SECONDS));
@@ -280,8 +395,8 @@ export function generateAutoTeaser({ totalSeconds = 12, style = 'showcase', spec
       const endYaw = round1(baseYaw + stepDeg * (i + 1));
       let sceneAction = 'keep';
       if (i === 0) sceneAction = 'daylightClean';
-      else if (i === 1 && hasJoints) sceneAction = 'openDoors';
-      else if (i === shotCount - 1 && hasJoints) sceneAction = 'closeDoors';
+      else if (i === 1 && hasJoints) sceneAction = joints.length >= 2 ? 'openDoorsWave' : 'openDoors';
+      else if (i === shotCount - 1 && hasJoints) sceneAction = joints.length >= 2 ? 'closeDoorsWave' : 'closeDoors';
       templates.push({
         animation: 'turntable360',
         startYaw,
@@ -299,29 +414,56 @@ export function generateAutoTeaser({ totalSeconds = 12, style = 'showcase', spec
     let pool;
     if (safeStyle === 'interior') {
       pool = [
-        { animation: 'dollyIn', sceneAction: hasJoints ? 'openDoors' : 'daylightClean', weight: 1.1 },
-        { animation: 'sideSweep', sceneAction: hasXray ? 'xrayOn' : hasJoints ? 'openDoors' : 'keep', weight: 1.25 },
-        { animation: 'craneReveal', sceneAction: hasXray ? 'xrayOn' : 'keep', weight: 1.0 },
+        { animation: 'dollyIn', sceneAction: hasJoints ? 'openDoorsWave' : 'daylightClean', weight: 1.15 },
+        { animation: 'sideSweep', sceneAction: hasXray ? 'xrayOn' : hasJoints ? 'openDoors' : 'keep', weight: 1.2 },
+        { animation: 'nearInspect', sceneAction: hasXray ? 'xrayOn' : 'keep', weight: 1.05 },
         { animation: 'topDown', sceneAction: hasJoints ? 'openDoors' : 'keep', weight: 0.9 },
         { animation: 'heroOrbit', sceneAction: hasLights ? 'eveningLights' : 'daylightClean', weight: 1.0 },
-        { animation: 'dollyOut', sceneAction: hasJoints ? 'closeDoors' : 'daylightClean', weight: 1.05 }
+        { animation: 'dollyOut', sceneAction: hasJoints ? 'closeDoorsWave' : 'daylightClean', weight: 1.1 }
       ];
     } else if (safeStyle === 'dayToEvening') {
       pool = [
         { animation: 'heroOrbit', sceneAction: 'daylightClean', weight: 1.1 },
-        { animation: 'sideSweep', sceneAction: hasJoints ? 'openDoors' : 'keep', weight: 1.0 },
+        { animation: 'nearGlide', sceneAction: hasJoints ? 'openDoorsWave' : 'keep', weight: 1.05 },
         { animation: 'dollyIn', sceneAction: 'eveningLights', weight: 1.25 },
         { animation: 'craneReveal', sceneAction: 'eveningLights', weight: 1.05 },
-        { animation: 'topDown', sceneAction: hasJoints ? 'closeDoors' : 'eveningLights', weight: 0.9 },
+        { animation: 'lowHeroRise', sceneAction: hasJoints ? 'closeDoorsWave' : 'eveningLights', weight: 0.95 },
         { animation: 'dollyOut', sceneAction: 'eveningLights', weight: 1.1 }
+      ];
+    } else if (safeStyle === 'doorCascade') {
+      pool = [
+        { animation: 'heroOrbit', sceneAction: 'daylightClean', weight: 1.0 },
+        { animation: 'nearGlide', sceneAction: hasJoints ? 'openDoorsWave' : 'keep', weight: 1.4 },
+        { animation: 'sideSweep', sceneAction: 'keep', weight: 1.0 },
+        { animation: 'nearInspect', sceneAction: hasJoints ? 'closeDoorsWave' : 'keep', weight: 1.35 },
+        { animation: 'craneReveal', sceneAction: hasLights ? 'eveningLights' : 'keep', weight: 0.95 },
+        { animation: 'dollyOut', sceneAction: 'daylightClean', weight: 1.0 }
+      ];
+    } else if (safeStyle === 'nearMacro') {
+      pool = [
+        { animation: 'nearGlide', sceneAction: 'daylightClean', weight: 1.15 },
+        { animation: 'nearInspect', sceneAction: hasJoints ? 'openDoorsWave' : 'keep', weight: 1.3 },
+        { animation: 'lowHeroRise', sceneAction: 'keep', weight: 1.05 },
+        { animation: 'nearGlide', sceneAction: hasJoints ? 'closeDoorsWave' : 'keep', weight: 1.2 },
+        { animation: 'sideSweep', sceneAction: hasLights ? 'eveningLights' : 'keep', weight: 1.0 },
+        { animation: 'dollyOut', sceneAction: 'daylightClean', weight: 1.0 }
+      ];
+    } else if (safeStyle === 'personTour') {
+      pool = [
+        { animation: 'heroOrbit', sceneAction: 'daylightClean', weight: 1.0 },
+        { animation: 'personPov', sceneAction: hasJoints ? 'openDoorsWave' : 'keep', weight: 1.35 },
+        { animation: 'nearGlide', sceneAction: 'keep', weight: 1.05 },
+        { animation: 'personPov', sceneAction: hasJoints ? 'closeDoorsWave' : 'keep', weight: 1.25 },
+        { animation: 'craneReveal', sceneAction: hasLights ? 'eveningLights' : 'keep', weight: 0.95 },
+        { animation: 'dollyOut', sceneAction: 'daylightClean', weight: 1.0 }
       ];
     } else {
       // Balanced showcase
       pool = [
         { animation: 'heroOrbit', sceneAction: 'daylightClean', weight: 1.15 },
-        { animation: 'dollyIn', sceneAction: hasJoints ? 'openDoors' : 'keep', weight: 1.15 },
+        { animation: 'nearGlide', sceneAction: hasJoints ? 'openDoorsWave' : 'keep', weight: 1.2 },
         { animation: 'sideSweep', sceneAction: hasLights ? 'eveningLights' : 'keep', weight: 1.1 },
-        { animation: 'craneReveal', sceneAction: hasJoints ? 'closeDoors' : 'keep', weight: 1.0 },
+        { animation: 'craneReveal', sceneAction: hasJoints ? 'closeDoorsWave' : 'keep', weight: 1.05 },
         { animation: 'topDown', sceneAction: 'daylightClean', weight: 0.9 },
         { animation: 'dollyOut', sceneAction: 'daylightClean', weight: 1.05 }
       ];
@@ -338,6 +480,95 @@ export function generateAutoTeaser({ totalSeconds = 12, style = 'showcase', spec
   return {
     totalSeconds: getSequenceDuration(shots),
     style: safeStyle,
+    shots
+  };
+}
+
+export function generateRandomTeaser({ totalSeconds = 12, spec = null, rng = Math.random } = {}) {
+  const rand = typeof rng === 'function' ? rng : Math.random;
+  const total = round1(clamp(Number(totalSeconds) || 12, MIN_TEASER_SECONDS, MAX_TEASER_SECONDS));
+
+  const joints = Array.isArray(spec?.joints) ? spec.joints : [];
+  const hasJoints = joints.length > 0;
+  const hasXray = joints.some(j => j.type === 'hinge' || j.type === 'flap');
+  const hasLights = Array.isArray(spec?.switches) && spec.switches.some(sw => Boolean(sw.light));
+
+  let shotCount = 4;
+  if (total <= 5) shotCount = 2;
+  else if (total <= 9) shotCount = 3;
+  else if (total <= 18) shotCount = 4;
+  else if (total <= 35) shotCount = 5;
+  else shotCount = 6;
+
+  const movePool = [
+    'heroOrbit',
+    'dollyIn',
+    'dollyOut',
+    'sideSweep',
+    'craneReveal',
+    'topDown',
+    'nearGlide',
+    'nearInspect',
+    'lowHeroRise',
+    'personPov'
+  ];
+
+  const chosenMoves = [];
+  for (let i = 0; i < shotCount; i++) {
+    const prev = chosenMoves[i - 1];
+    const candidates = movePool.filter(id => id !== prev);
+    const pick = candidates[Math.floor(clamp(rand(), 0, 0.9999) * candidates.length)];
+    chosenMoves.push(pick);
+  }
+
+  const openShotIdx = shotCount >= 3 ? 1 : 0;
+  const closeShotIdx = shotCount >= 3 ? shotCount - 1 : -1;
+  const weights = [];
+  const templates = chosenMoves.map((animId, i) => {
+    const preset = getCameraPreset(animId);
+    const yawFlip = rand() < 0.45 ? -1 : 1;
+    const yawShift = (rand() - 0.5) * 18;
+    const startYaw = round1(preset.startYaw * yawFlip + yawShift);
+    const endYaw = round1(preset.endYaw * yawFlip + yawShift);
+    const zoomJitter = (rand() - 0.5) * 0.12;
+    const easing = rand() < 0.72 ? 'easeInOutCubic' : 'easeOutCubic';
+
+    let sceneAction = 'keep';
+    if (i === 0 && !hasJoints) {
+      sceneAction = 'daylightClean';
+    } else if (hasJoints && i === openShotIdx) {
+      sceneAction = rand() < 0.75 ? 'openDoorsWave' : 'openDoors';
+    } else if (hasJoints && i === closeShotIdx) {
+      sceneAction = rand() < 0.7 ? 'closeDoorsWave' : 'closeDoors';
+    } else {
+      const extras = ['keep', 'daylightClean'];
+      if (hasLights) extras.push('eveningLights');
+      if (hasXray) extras.push('xrayOn');
+      extras.push('personWalk');
+      sceneAction = extras[Math.floor(clamp(rand(), 0, 0.9999) * extras.length)];
+    }
+
+    const w = 0.85 + rand() * 0.5;
+    weights.push(w);
+    return {
+      animation: animId,
+      cameraMode: preset.cameraMode,
+      startYaw,
+      endYaw,
+      startPitch: preset.startPitch,
+      endPitch: preset.endPitch,
+      startZoom: clamp(preset.startZoom + zoomJitter, 0.45, 3.0),
+      endZoom: clamp(preset.endZoom + zoomJitter, 0.45, 3.0),
+      easing,
+      sceneAction
+    };
+  });
+
+  const durations = distributeDurations(weights, total);
+  const shots = templates.map((tpl, i) => createShotFromPreset(tpl.animation, { ...tpl, durationSec: durations[i] }));
+  return {
+    totalSeconds: getSequenceDuration(shots),
+    style: 'random',
     shots
   };
 }
@@ -388,7 +619,9 @@ export function evaluateMovieTimeline(shots = [], timeSec = 0) {
     shotIndex,
     shotCount: validShots.length,
     shot,
+    cameraMode: shot.cameraMode || (shot.animation === 'personPov' ? 'personPov' : 'orbit'),
     localT,
+    localProgress: rawU,
     totalT: t,
     totalDuration,
     progress: totalDuration > 0 ? t / totalDuration : 1,

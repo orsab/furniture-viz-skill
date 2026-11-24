@@ -8,13 +8,17 @@ import {
   MIN_TEASER_SECONDS,
   SCENE_ACTIONS,
   TEASER_STYLES,
+  computeJointWaveTargets,
   createShotFromCameraPose,
   createShotFromPreset,
   distributeDurations,
   evaluateMovieTimeline,
   generateAutoTeaser,
+  generateRandomTeaser,
+  getOrderedWaveJoints,
   getSequenceDuration
 } from '../app/movie.mjs';
+import { muxAvcToMp4 } from '../app/mp4-muxer.mjs';
 import { STRINGS } from '../app/i18n.mjs';
 
 test('generateAutoTeaser produces exact requested duration across styles and specs', async () => {
@@ -34,13 +38,17 @@ test('generateAutoTeaser produces exact requested duration across styles and spe
         for (const shot of teaser.shots) {
           assert.ok(shot.durationSec >= 0.5);
           assert.ok(Number.isFinite(shot.startYaw) && Number.isFinite(shot.endYaw));
-          assert.ok(shot.startPitch >= 2 && shot.startPitch <= 84);
-          assert.ok(shot.endPitch >= 2 && shot.endPitch <= 84);
+          const pitchMin = shot.cameraMode === 'personPov' ? -35 : 2;
+          const pitchMax = shot.cameraMode === 'personPov' ? 45 : 84;
+          assert.ok(shot.startPitch >= pitchMin && shot.startPitch <= pitchMax);
+          assert.ok(shot.endPitch >= pitchMin && shot.endPitch <= pitchMax);
           assert.ok(shot.startZoom >= 0.45 && shot.startZoom <= 3);
           assert.ok(shot.endZoom >= 0.45 && shot.endZoom <= 3);
           if (spec === minimalSpec) {
             assert.notEqual(shot.sceneAction, 'openDoors');
             assert.notEqual(shot.sceneAction, 'closeDoors');
+            assert.notEqual(shot.sceneAction, 'openDoorsWave');
+            assert.notEqual(shot.sceneAction, 'closeDoorsWave');
             assert.notEqual(shot.sceneAction, 'xrayOn');
           }
         }
@@ -68,15 +76,82 @@ test('turntable style creates seamless continuous 360-degree camera rotation', (
   assert.ok(Math.abs(span - 360) < 1e-6);
 });
 
-test('evaluateMovieTimeline smoothly interpolates camera angles, fades, and 360 spin', () => {
+test('getOrderedWaveJoints and computeJointWaveTargets sequence doors one by one cleanly', async () => {
+  const v4 = JSON.parse(await readFile(new URL('../private/primary-bedroom-joinery-v4.json', import.meta.url), 'utf8'));
+  const linea = JSON.parse(await readFile(new URL('../examples/linea.json', import.meta.url), 'utf8'));
+
+  const v4Order = getOrderedWaveJoints(v4);
+  assert.equal(v4Order.length, 10);
+  assert.equal(v4Order[0], 'a-door-1');
+  const d3Idx = v4Order.indexOf('b-door-3');
+  const fridgeIdx = v4Order.indexOf('mini-fridge-door');
+  assert.ok(d3Idx >= 0 && fridgeIdx === d3Idx + 1, `Expected mini-fridge-door right after b-door-3 in ${v4Order.join(', ')}`);
+  assert.equal(v4Order[v4Order.length - 1], 'b-door-5');
+
+  const lineaOrder = getOrderedWaveJoints(linea);
+  assert.deepEqual(lineaOrder, ['door', 'drawer']);
+
+  // Open wave starts opening sequentially from door 0 -> N-1
+  const openEarly = computeJointWaveTargets(v4Order, 0.05, 'openDoorsWave');
+  assert.equal(openEarly[v4Order[0]], 1);
+  assert.equal(openEarly[v4Order[v4Order.length - 1]], 0);
+
+  const openMid = computeJointWaveTargets(v4Order, 0.5, 'openDoorsWave');
+  const midOpenCount = v4Order.filter(id => openMid[id] === 1).length;
+  assert.ok(midOpenCount >= 4 && midOpenCount <= 8);
+
+  const openEnd = computeJointWaveTargets(v4Order, 1.0, 'openDoorsWave');
+  assert.ok(v4Order.every(id => openEnd[id] === 1));
+
+  // Close wave closes in reverse order N-1 -> 0
+  const closeEarly = computeJointWaveTargets(v4Order, 0.05, 'closeDoorsWave');
+  assert.equal(closeEarly[v4Order[v4Order.length - 1]], 0);
+  assert.equal(closeEarly[v4Order[0]], 1);
+
+  const closeEnd = computeJointWaveTargets(v4Order, 1.0, 'closeDoorsWave');
+  assert.ok(v4Order.every(id => closeEnd[id] === 0));
+});
+
+test('generateRandomTeaser varies flows, never repeats adjacent moves, and preserves exact seconds', async () => {
+  const linea = JSON.parse(await readFile(new URL('../examples/linea.json', import.meta.url), 'utf8'));
+  const minimal = { name: 'Plain block', joints: [], switches: [] };
+
+  let seedA = 0.17;
+  const rngA = () => { seedA = (seedA * 9301 + 49297) % 233280; return seedA / 233280; };
+  let seedB = 0.73;
+  const rngB = () => { seedB = (seedB * 9301 + 49297) % 233280; return seedB / 233280; };
+
+  const resA = generateRandomTeaser({ totalSeconds: 14, spec: linea, rng: rngA });
+  const resB = generateRandomTeaser({ totalSeconds: 14, spec: linea, rng: rngB });
+  assert.equal(resA.style, 'random');
+  assert.ok(Math.abs(getSequenceDuration(resA.shots) - 14) < 1e-6);
+  assert.ok(Math.abs(getSequenceDuration(resB.shots) - 14) < 1e-6);
+
+  for (let i = 0; i < resA.shots.length - 1; i++) {
+    assert.notEqual(resA.shots[i].animation, resA.shots[i + 1].animation);
+  }
+  assert.notDeepEqual(resA.shots.map(s => s.animation), resB.shots.map(s => s.animation));
+
+  const resMin = generateRandomTeaser({ totalSeconds: 10, spec: minimal, rng: rngA });
+  for (const s of resMin.shots) {
+    assert.notEqual(s.sceneAction, 'openDoorsWave');
+    assert.notEqual(s.sceneAction, 'closeDoorsWave');
+    assert.notEqual(s.sceneAction, 'openDoors');
+    assert.notEqual(s.sceneAction, 'xrayOn');
+  }
+});
+
+test('evaluateMovieTimeline supports near camera flows, personPov cameraMode, and localProgress', () => {
   assert.equal(evaluateMovieTimeline([], 0), null);
 
   const shots = [
     createShotFromPreset('turntable360', { durationSec: 10 }),
-    createShotFromPreset('dollyIn', { durationSec: 5 })
+    createShotFromPreset('personPov', { durationSec: 5 }),
+    createShotFromPreset('nearInspect', { durationSec: 4 })
   ];
   const atStart = evaluateMovieTimeline(shots, 0);
   assert.equal(atStart.shotIndex, 0);
+  assert.equal(atStart.cameraMode, 'orbit');
   assert.equal(atStart.yawDeg, 24);
   assert.equal(atStart.fadeAlpha, 0);
 
@@ -85,14 +160,64 @@ test('evaluateMovieTimeline smoothly interpolates camera angles, fades, and 360 
   assert.ok(Math.abs(atQuarterSpin.yawDeg - 204) < 1e-6);
   assert.equal(atQuarterSpin.fadeAlpha, 1);
 
-  const inSecondShot = evaluateMovieTimeline(shots, 12.5);
-  assert.equal(inSecondShot.shotIndex, 1);
-  assert.ok(inSecondShot.zoom > 1.0 && inSecondShot.zoom < 1.38);
+  const inPov = evaluateMovieTimeline(shots, 12.5);
+  assert.equal(inPov.shotIndex, 1);
+  assert.equal(inPov.cameraMode, 'personPov');
+  assert.ok(Math.abs(inPov.localProgress - 0.5) < 1e-6);
+
+  const inNear = evaluateMovieTimeline(shots, 17);
+  assert.equal(inNear.shotIndex, 2);
+  assert.equal(inNear.cameraMode, 'orbit');
+  assert.ok(inNear.zoom >= 1.75 && inNear.zoom <= 2.15);
 
   const atEnd = evaluateMovieTimeline(shots, 999);
-  assert.equal(atEnd.shotIndex, 1);
-  assert.equal(atEnd.totalT, 15);
+  assert.equal(atEnd.shotIndex, 2);
+  assert.equal(atEnd.totalT, 19);
   assert.equal(atEnd.fadeAlpha, 0);
+});
+
+test('muxAvcToMp4 builds valid ISO-BMFF MP4 boxes with accurate chunk offsets', () => {
+  const sample0 = new Uint8Array([0x00, 0x00, 0x00, 0x02, 0x65, 0x88]);
+  const sample1 = new Uint8Array([0x00, 0x00, 0x00, 0x02, 0x41, 0x9a]);
+  const avcConfig = new Uint8Array([0x01, 0x64, 0x00, 0x28, 0xff, 0xe1, 0x00, 0x04, 0x67, 0x64, 0x00, 0x28, 0x01, 0x00, 0x02, 0x68, 0xee]);
+
+  const mp4 = muxAvcToMp4({
+    width: 1280,
+    height: 720,
+    fps: 30,
+    avcDecoderConfig: avcConfig,
+    samples: [
+      { data: sample0, durationUs: 33333, isKey: true },
+      { data: sample1, durationUs: 33333, isKey: false }
+    ]
+  });
+
+  const view = new DataView(mp4.buffer, mp4.byteOffset, mp4.byteLength);
+  const tagAt = off => String.fromCharCode(mp4[off], mp4[off + 1], mp4[off + 2], mp4[off + 3]);
+
+  // Top-level boxes: ftyp -> mdat -> moov
+  let off = 0;
+  const topBoxes = [];
+  while (off < mp4.byteLength) {
+    const size = view.getUint32(off, false);
+    const name = tagAt(off + 4);
+    assert.ok(size >= 8);
+    topBoxes.push({ name, offset: off, size });
+    off += size;
+  }
+  assert.equal(off, mp4.byteLength);
+  assert.deepEqual(topBoxes.map(b => b.name), ['ftyp', 'mdat', 'moov']);
+
+  // Verify sample payloads sit right inside mdat at firstSampleOffset
+  const firstSampleOff = topBoxes[1].offset + 8;
+  assert.deepEqual(mp4.slice(firstSampleOff, firstSampleOff + sample0.length), sample0);
+  assert.deepEqual(mp4.slice(firstSampleOff + sample0.length, firstSampleOff + sample0.length + sample1.length), sample1);
+
+  // Verify required atoms exist inside moov
+  const asciiAll = Array.from(mp4, b => (b >= 32 && b < 127 ? String.fromCharCode(b) : '.')).join('');
+  for (const atom of ['mvhd', 'trak', 'tkhd', 'mdia', 'mdhd', 'hdlr', 'minf', 'vmhd', 'stbl', 'stsd', 'avc1', 'avcC', 'pasp', 'stts', 'stss', 'stsc', 'stsz', 'stco']) {
+    assert.ok(asciiAll.includes(atom), `Expected MP4 atom "${atom}"`);
+  }
 });
 
 test('createShotFromCameraPose captures custom shot centered near current pose', () => {

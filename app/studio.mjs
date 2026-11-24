@@ -8,7 +8,14 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { resolveVec } from '../lib/coordinates.mjs';
-import { createKinematics, makePersonOBB, stepPhysicsSubstep } from '../lib/kinematics.mjs';
+import {
+  createKinematics,
+  makePersonOBB,
+  planConflictFreeWaveTargets,
+  planJointClearance,
+  planSafeOpenAll,
+  stepPhysicsSubstep
+} from '../lib/kinematics.mjs';
 import { STUDIO_PRESETS, LED_TEMPS, ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
 import {
   DEFAULT_ACTION_DELAY_MS,
@@ -929,6 +936,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   let lastFrameTime = 0;
   let zoomFactorPending = 1;
   let movieRecState = null;
+  let movieModeActive = false;
+  let povHiddenPerson = false;
+  let savedPerspNear = null;
 
   function applyJointTransform(j, p) {
     j.group.position.fromArray(j.pivot);
@@ -1393,7 +1403,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   }
 
   function updateKinematicsPersonObstacle() {
-    if (!person.root.visible || !personGeometry) {
+    if ((movieModeActive && !personActor.running && !personActor.directed) || !person.root.visible || !personGeometry) {
       kinematics.setPersonObstacle(null);
       return;
     }
@@ -2119,7 +2129,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       const goal = cmd.goal !== undefined ? cmd.goal : (j.current > 0.45 ? 0 : 1);
       const posMap = liveJointPositions();
       const res = kinematics.resolveJointMotion(j.id, j.current, goal, posMap, { ignorePerson: true });
-      const needsUnblock = res.blocked && res.blocker?.jointId && res.blocker.jointId !== j.id && Math.abs(res.progress - j.current) < 0.55;
+      const needsUnblock = res.blocked && res.blocker?.jointId && res.blocker.jointId !== j.id && Math.abs(res.progress - goal) > 0.08;
       const blockerJ = needsUnblock ? joints.get(res.blocker.jointId) : null;
       const blockerBoxes = blockerJ ? byJoint.get(blockerJ.id) : null;
 
@@ -2294,7 +2304,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
     if (stepPersonActor(dt)) active = true;
 
-    if (jointAutoCloseTimers.size > 0) {
+    if (!movieModeActive && jointAutoCloseTimers.size > 0) {
       const posMap = liveJointPositions();
       const synced = {};
       for (const [jId, rem] of [...jointAutoCloseTimers.entries()]) {
@@ -3464,7 +3474,40 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     return { yawDeg, pitchDeg, zoom };
   }
 
-  function setCameraPose({ yawDeg = 28, pitchDeg = 18, zoom = 1 } = {}) {
+  function setMovieMode(active) {
+    movieModeActive = Boolean(active);
+    updateKinematicsPersonObstacle();
+    if (!movieModeActive) {
+      jointAutoCloseTimers.clear();
+      if (povHiddenPerson) {
+        person.root.visible = Boolean(personGeometry?.visible);
+        povHiddenPerson = false;
+      }
+      if (savedPerspNear !== null) {
+        perspCam.near = savedPerspNear;
+        perspCam.updateProjectionMatrix();
+        savedPerspNear = null;
+      }
+      orbit.target.copy(focus);
+      orbit.update();
+      projectionDirty = true;
+      schedule();
+    }
+  }
+
+  function planJointToggle(id, goal = 1) {
+    return planJointClearance(kinematics, spec.joints, liveJointPositions(), id, goal).updates;
+  }
+
+  function planOpenAllJoints() {
+    return planSafeOpenAll(kinematics, spec.joints, liveJointPositions());
+  }
+
+  function planWaveJoints(orderedIds, localProgress, mode = 'openDoorsWave') {
+    return planConflictFreeWaveTargets(kinematics, orderedIds, localProgress, liveJointPositions(), mode);
+  }
+
+  function setCameraPose({ yawDeg = 28, pitchDeg = 18, zoom = 1, cameraMode = 'orbit', localProgress = 0 } = {}) {
     if (!ready) return;
     camAnim = null;
     zoomFactorPending = 1;
@@ -3473,8 +3516,96 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       const radius = Math.max(5, staticBounds.min.distanceTo(staticBounds.max) * 0.5);
       baseDist = radius * 4.2;
     }
+
+    if (cameraMode === 'personPov') {
+      if (savedPerspNear === null) savedPerspNear = perspCam.near;
+      perspCam.near = Math.min(perspCam.near, 30);
+      perspCam.updateProjectionMatrix();
+
+      const pH = personGeometry?.height || 1700;
+      const zones = computePersonReachZones(pH);
+      const sitFactor = personActor.sitBlend > 0
+        ? personActor.sitBlend
+        : (personGeometry?.pose === 'seated' ? 1 : 0);
+      const eyeY = zones.eyeHeight * (1 - 0.30 * sitFactor);
+
+      const fBox = staticFurnitureBounds.isEmpty() ? staticBounds : staticFurnitureBounds;
+      const fCenter = fBox.getCenter(vector());
+      const fSize = fBox.getSize(vector());
+
+      let camX = 0, camY = eyeY, camZ = fBox.max.z + 1200;
+      let lookX = fCenter.x, lookY = eyeY, lookZ = fCenter.z;
+
+      if (personActor.running || personActor.directed) {
+        if (person.root.visible) {
+          person.root.visible = false;
+          povHiddenPerson = true;
+        }
+        const bobY = Math.sin((personActor.walkPhase || 0) * 2) * 14 * (personActor.walkBlend || 0);
+        camX = personActor.posX + Math.sin(personActor.yaw) * 75;
+        camY = clamp(eyeY + bobY, 350, 2400);
+        camZ = personActor.posZ + Math.cos(personActor.yaw) * 75;
+
+        const gazeYaw = personActor.yaw + rad(clamp(Number(yawDeg) || 0, -60, 60) * 0.45);
+        const fwdX = camX + Math.sin(gazeYaw) * 1800;
+        const fwdZ = camZ + Math.cos(gazeYaw) * 1800;
+        lookX = fwdX * 0.6 + fCenter.x * 0.4;
+        lookZ = fwdZ * 0.6 + fCenter.z * 0.4;
+        lookY = clamp(eyeY + Math.tan(rad(clamp(Number(pitchDeg) || 0, -35, 45))) * 1100, 180, Math.max(eyeY + 550, fBox.max.y));
+      } else {
+        const safeZoom = clamp(Number(zoom) || 1, 0.7, 2.5);
+        const povDist = clamp(Math.max(fSize.x * 0.52, fSize.z * 1.45, 1100) / safeZoom, 720, 3200);
+        const ang = rad(clamp(Number(yawDeg) || 0, -75, 75));
+        camX = fCenter.x + Math.sin(ang) * povDist;
+        camZ = Math.max(fBox.max.z + 420, fCenter.z + Math.cos(ang) * povDist);
+        const bobY = Math.sin((Number(localProgress) || 0) * Math.PI * 4) * 12;
+        camY = clamp(eyeY + bobY, 350, 2400);
+
+        const distToMannequin = Math.hypot(camX - person.root.position.x, camZ - person.root.position.z);
+        if (distToMannequin < 420 && person.root.visible) {
+          person.root.visible = false;
+          povHiddenPerson = true;
+        } else if (distToMannequin >= 420 && povHiddenPerson) {
+          person.root.visible = Boolean(personGeometry?.visible);
+          povHiddenPerson = false;
+        }
+
+        lookX = fCenter.x + Math.sin(ang * 0.35) * fSize.x * 0.12;
+        lookY = clamp(eyeY + Math.tan(rad(clamp(Number(pitchDeg) || 0, -35, 45))) * povDist * 0.52, 180, Math.max(eyeY + 550, fBox.max.y));
+        lookZ = fCenter.z;
+      }
+
+      perspCam.position.set(camX, camY, camZ);
+      orbit.target.set(lookX, lookY, lookZ);
+      perspCam.lookAt(orbit.target);
+      const prevDamp = orbit.enableDamping;
+      orbit.enableDamping = false;
+      orbit.update();
+      orbit.enableDamping = prevDamp;
+      projectionDirty = true;
+      schedule();
+      return;
+    }
+
+    if (povHiddenPerson) {
+      person.root.visible = Boolean(personGeometry?.visible);
+      povHiddenPerson = false;
+    }
+    orbit.target.copy(focus);
+
+    const safeZoom = clamp(Number(zoom) || 1, 0.45, 3.0);
+    if (safeZoom > 1.4) {
+      if (savedPerspNear === null) savedPerspNear = perspCam.near;
+      perspCam.near = Math.min(perspCam.near, 28);
+      perspCam.updateProjectionMatrix();
+    } else if (savedPerspNear !== null) {
+      perspCam.near = savedPerspNear;
+      perspCam.updateProjectionMatrix();
+      savedPerspNear = null;
+    }
+
     const dist = clamp(
-      baseDist / clamp(Number(zoom) || 1, 0.45, 3.0),
+      baseDist / safeZoom,
       orbit.minDistance || 10,
       orbit.maxDistance || 100000
     );
@@ -3525,9 +3656,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     return true;
   }
 
-  function renderMovieFrame(ctx, outW, outH, now = performance.now()) {
+  function renderMovieFrame(ctx, outW, outH, now = performance.now(), fixedDt = null) {
     if (!movieRecState) return;
-    const dt = clamp((now - movieRecState.lastNow) / 1000, 0.001, 0.05);
+    const dt = Number.isFinite(fixedDt) && fixedDt > 0
+      ? clamp(fixedDt, 0.001, 0.05)
+      : clamp((now - movieRecState.lastNow) / 1000, 0.001, 0.05);
     movieRecState.lastNow = now;
     stepAnimations(now, dt);
     updateAoClipBox();
@@ -3586,6 +3719,10 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     captureSpecSheetViews,
     getCameraPose,
     setCameraPose,
+    setMovieMode,
+    planJointToggle,
+    planOpenAllJoints,
+    planWaveJoints,
     beginMovieRecording,
     renderMovieFrame,
     endMovieRecording

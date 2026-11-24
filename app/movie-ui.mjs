@@ -42,7 +42,7 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
   const hasLights = spec?.switches?.some(s => Boolean(s.light)) ?? false;
 
   const isActionApplicable = actionId => {
-    if ((actionId === 'openDoors' || actionId === 'closeDoors') && !hasJoints) return false;
+    if ((actionId === 'openDoors' || actionId === 'closeDoors' || actionId === 'openDoorsWave' || actionId === 'closeDoorsWave') && !hasJoints) return false;
     if (actionId === 'xrayOn' && !hasXray) return false;
     if (actionId === 'eveningLights' && !hasLights && !spec?.switches?.length) return true;
     return true;
@@ -82,7 +82,9 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
       previewBtn.disabled = shots.length === 0 || recording;
     }
     if (recordBtn) {
-      recordBtn.textContent = recording ? `■ ${tr.t('movieRecording')}` : `● ${tr.t('movieRecord')}`;
+      recordBtn.textContent = recording
+        ? `■ ${ctrl.getRecordProgressText?.() || tr.t('movieRecording')}`
+        : `● ${tr.t('movieRecord')}`;
       recordBtn.dataset.recording = String(recording);
       recordBtn.setAttribute('aria-pressed', String(recording));
       recordBtn.disabled = shots.length === 0;
@@ -155,6 +157,7 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
     teaserGrid.append(durLabel, styleLabel);
     teaserCard.append(teaserGrid);
 
+    const genRow = el('div', 'movie-gen-row');
     const genBtn = el('button', 'primary movie-gen-btn', tr.t('movieGenerateBtn'));
     genBtn.type = 'button';
     genBtn.disabled = ctrl.isRecording();
@@ -164,7 +167,17 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
       ctrl.generateTeaser(teaserSeconds, teaserStyle);
       render();
     });
-    teaserCard.append(genBtn);
+    const rndBtn = el('button', 'movie-rnd-btn', `🎲 ${tr.t('movieRandomBtn')}`);
+    rndBtn.type = 'button';
+    rndBtn.disabled = ctrl.isRecording();
+    rndBtn.addEventListener('click', () => {
+      const v = Math.max(MIN_TEASER_SECONDS, Math.min(MAX_TEASER_SECONDS, Number(durInput.value) || teaserSeconds));
+      teaserSeconds = Math.round(v * 10) / 10;
+      ctrl.generateRandomTeaser?.(teaserSeconds);
+      render();
+    });
+    genRow.append(genBtn, rndBtn);
+    teaserCard.append(genRow);
     panel.append(teaserCard);
 
     // 2. Playback & Video Recording Card
@@ -204,6 +217,16 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
     transportCard.append(timeline);
 
     const exportRow = el('div', 'movie-export-opts');
+    const fmtLabel = el('label', 'field movie-field-compact');
+    fmtLabel.append(el('span', 'field-title', tr.t('movieFormatLabel')));
+    const fmtSel = el('select');
+    fmtSel.disabled = isBusy;
+    fmtSel.add(new Option(tr.t('movieFormatMp4'), 'mp4'));
+    fmtSel.add(new Option(tr.t('movieFormatWebm'), 'webm'));
+    fmtSel.value = ctrl.getFormat?.() ?? 'mp4';
+    fmtSel.addEventListener('change', () => ctrl.setFormat?.(fmtSel.value));
+    fmtLabel.append(fmtSel);
+
     const resLabel = el('label', 'field movie-field-compact');
     resLabel.append(el('span', 'field-title', tr.t('movieResolution')));
     const resSel = el('select');
@@ -221,8 +244,8 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
     ovBox.disabled = isBusy;
     ovBox.addEventListener('change', () => ctrl.setIncludeOverlay?.(ovBox.checked));
     ovLabel.append(ovBox, el('span', null, tr.t('movieOverlayLabel')));
-    exportRow.append(resLabel, ovLabel);
-    transportCard.append(exportRow);
+    exportRow.append(fmtLabel, resLabel);
+    transportCard.append(exportRow, ovLabel);
     panel.append(transportCard);
 
     // 3. Sequence Editor
@@ -297,6 +320,7 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
           const preset = getCameraPreset(animSel.value);
           ctrl.updateShot(index, {
             animation: preset.id,
+            cameraMode: preset.cameraMode || 'orbit',
             startYaw: preset.startYaw,
             endYaw: preset.endYaw,
             startPitch: preset.startPitch,
@@ -379,10 +403,12 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
           l.append(inp);
           kfGrid.append(l);
         };
+        const pitchMin = shot.cameraMode === 'personPov' || shot.animation === 'personPov' ? -35 : 2;
+        const pitchMax = shot.cameraMode === 'personPov' || shot.animation === 'personPov' ? 45 : 84;
         addNum(`${tr.t('movieStartAngles')} · ${tr.t('movieYaw')}`, shot.startYaw, -720, 720, 1, 'startYaw');
         addNum(`${tr.t('movieEndAngles')} · ${tr.t('movieYaw')}`, shot.endYaw, -720, 720, 1, 'endYaw');
-        addNum(`${tr.t('movieStartAngles')} · ${tr.t('moviePitch')}`, shot.startPitch, 2, 84, 1, 'startPitch');
-        addNum(`${tr.t('movieEndAngles')} · ${tr.t('moviePitch')}`, shot.endPitch, 2, 84, 1, 'endPitch');
+        addNum(`${tr.t('movieStartAngles')} · ${tr.t('moviePitch')}`, shot.startPitch, pitchMin, pitchMax, 1, 'startPitch');
+        addNum(`${tr.t('movieEndAngles')} · ${tr.t('moviePitch')}`, shot.endPitch, pitchMin, pitchMax, 1, 'endPitch');
         addNum(`${tr.t('movieStartAngles')} · ${tr.t('movieZoom')}`, shot.startZoom, 0.45, 3, 0.05, 'startZoom');
         addNum(`${tr.t('movieEndAngles')} · ${tr.t('movieZoom')}`, shot.endZoom, 0.45, 3, 0.05, 'endZoom');
         kfBody.append(kfGrid);
