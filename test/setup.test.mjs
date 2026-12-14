@@ -29,7 +29,8 @@ function isolatedEnv(homeDir) {
     ...process.env,
     HOME: homeDir,
     XDG_CONFIG_HOME: path.join(homeDir, '.config'),
-    FURNITURE_VISUALIZER_BRAND: ''
+    FURNITURE_VISUALIZER_BRAND: '',
+    FURNITURE_VISUALIZER_OFFLINE: '1'
   };
 }
 

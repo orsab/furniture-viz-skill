@@ -1,0 +1,165 @@
+service: furniture-visualizer-backend
+frameworkVersion: '4'
+
+package:
+  patterns:
+    - '!.env'
+    - '!.local-db.json*'
+    - '!test/**'
+
+provider:
+  name: aws
+  runtime: nodejs22.x
+  region: ${opt:region, 'us-east-1'}
+  stage: ${opt:stage, 'dev'}
+  profile: ${opt:aws-profile, 'finwise'}
+  httpApi:
+    cors: true
+  environment:
+    SERVICE_STAGE: ${self:provider.stage}
+    USERS_TABLE: ${self:service}-${self:provider.stage}-users
+    TOKENS_TABLE: ${self:service}-${self:provider.stage}-tokens
+    LOGS_TABLE: ${self:service}-${self:provider.stage}-logs
+    CONFIG_TABLE: ${self:service}-${self:provider.stage}-config
+    MEDIA_JOBS_TABLE: ${self:service}-${self:provider.stage}-media-jobs
+    JWT_SECRET: ${env:JWT_SECRET, 'dev-only-change-me-furniture-visualizer-secret'}
+    SUPERADMIN_EMAIL: ${env:SUPERADMIN_EMAIL, ''}
+    BOOTSTRAP_FIRST_SUPERADMIN: ${env:BOOTSTRAP_FIRST_SUPERADMIN, 'true'}
+    GOOGLE_CLIENT_ID: ${env:GOOGLE_CLIENT_ID, ''}
+    GOOGLE_CLIENT_SECRET: ${env:GOOGLE_CLIENT_SECRET, ''}
+    PUBLIC_BASE_URL: ${env:PUBLIC_BASE_URL, ''}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:Scan
+          Resource:
+            - !GetAtt UsersTable.Arn
+            - !Sub '${UsersTable.Arn}/index/*'
+            - !GetAtt TokensTable.Arn
+            - !Sub '${TokensTable.Arn}/index/*'
+            - !GetAtt LogsTable.Arn
+            - !Sub '${LogsTable.Arn}/index/*'
+            - !GetAtt ConfigTable.Arn
+            - !GetAtt MediaJobsTable.Arn
+            - !Sub '${MediaJobsTable.Arn}/index/*'
+
+functions:
+  api:
+    handler: src/handler.handler
+    timeout: 29
+    memorySize: 512
+    events:
+      - httpApi: '*'
+
+resources:
+  Resources:
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.USERS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: email
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: EmailIndex
+            KeySchema:
+              - AttributeName: email
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    TokensTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.TOKENS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: tokenHash
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: tokenHash
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: UserTokensIndex
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    LogsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.LOGS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: logKey
+            AttributeType: S
+          - AttributeName: gsiPk
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+          - AttributeName: logKey
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: AllLogsIndex
+            KeySchema:
+              - AttributeName: gsiPk
+                KeyType: HASH
+              - AttributeName: logKey
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    ConfigTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.CONFIG_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: configKey
+            AttributeType: S
+        KeySchema:
+          - AttributeName: configKey
+            KeyType: HASH
+
+    MediaJobsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.MEDIA_JOBS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: jobId
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+          - AttributeName: jobId
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: JobIdIndex
+            KeySchema:
+              - AttributeName: jobId
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL

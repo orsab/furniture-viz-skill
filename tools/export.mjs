@@ -4,9 +4,10 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { validateSpec } from '../lib/spec.mjs';
 import { resolveBrand } from '../lib/brand.mjs';
+import { DEFAULT_LOCAL_API_URL, resolveAccount, normalizeApiUrl, sendGenerationLog } from '../lib/cloud.mjs';
 import { initialState, validateState } from '../lib/state.mjs';
 
-const usage = 'Usage: node tools/export.mjs --reviewed [--brand <brand.json>] [--presentation <presentation.json>] <reviewed.json> <viewer.html> [--replace]\nCreates one offline interactive HTML file; no API key or uploads. Requires business setup (tools/setup.mjs). --reviewed confirms you checked the dimensions, features and labeled estimates.';
+const usage = 'Usage: node tools/export.mjs --reviewed [--brand <brand.json>] [--presentation <presentation.json>] [--api-url <url>] [--token <fvs_...>] [--offline] <reviewed.json> <viewer.html> [--replace]\nCreates one offline interactive HTML file; requires connected skill account (tools/connect.mjs) for free generation logging (or pass --offline) and business setup (tools/setup.mjs).';
 const bundled = name => readFile(new URL(`../assets/${name}`, import.meta.url), 'utf8');
 const encode = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,11 +48,22 @@ function validatePresentation(spec, {
 }
 
 async function main() {
-  const {values,positionals} = parseArgs({allowPositionals:true,options:{reviewed:{type:'boolean'},replace:{type:'boolean'},brand:{type:'string'},presentation:{type:'string'},help:{type:'boolean',short:'h'}}});
+  const {values,positionals} = parseArgs({allowPositionals:true,options:{reviewed:{type:'boolean'},replace:{type:'boolean'},offline:{type:'boolean'},brand:{type:'string'},presentation:{type:'string'},'api-url':{type:'string'},token:{type:'string'},help:{type:'boolean',short:'h'}}});
   if (values.help) { console.log(usage); return; }
   if (!values.reviewed || positionals.length !== 2) throw new Error(usage);
   const [input,output] = positionals.map(p=>path.resolve(p));
   if (!/\.html?$/i.test(output) || !/\.json$/i.test(input)) throw new Error('Use a JSON input and a separate .html output.');
+  const offlineMode = Boolean(values.offline || process.env.FURNITURE_VISUALIZER_OFFLINE === '1');
+  const resolvedAcct = offlineMode ? null : await resolveAccount({ cwd: process.cwd(), env: process.env });
+  if (!offlineMode && !resolvedAcct) {
+    throw new Error('Skill account connection is required (login/signup with email/password or Gmail to obtain your free skill token). Run: node tools/connect.mjs --signup --api <backend-url> --email <email> --password <pw> (or --login / --google / --token), or pass --offline.');
+  }
+  const rawApiUrl = values['api-url'] || resolvedAcct?.account?.apiUrl || DEFAULT_LOCAL_API_URL;
+  const apiUrl = rawApiUrl ? normalizeApiUrl(rawApiUrl) : null;
+  const explicitToken = values.token ? String(values.token).trim() : null;
+  const cloudPayload = (apiUrl || explicitToken)
+    ? { ...(apiUrl && { apiUrl }), ...(explicitToken && { token: explicitToken }) }
+    : null;
   const spec = validateSpec(JSON.parse(await readFile(input,'utf8')), {forExport:true});
   const presentation = values.presentation
     ? validatePresentation(spec, JSON.parse(await readFile(values.presentation, 'utf8')))
@@ -82,12 +94,34 @@ async function main() {
   const identity = createHash('sha256').update(JSON.stringify([publicSpec,assets])).digest('hex');
   const [css,js,licenses] = await Promise.all(['studio.css','viewer.js','THIRD-PARTY.txt'].map(bundled));
   const titleText = `${escapeHtml(brand.businessName)} · ${escapeHtml(spec.name)}`;
-  const html = `<!doctype html>\n<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>${titleText}</title><style>${css}</style></head><body><div id="app"></div><noscript>יש להפעיל JavaScript כדי להשתמש במדמה הרהיטים.</noscript><script id="study-data" type="application/json">${encode({identity,spec:publicSpec,brand,assets,...(presentation && {presentation})})}</script><script>${js.replace(/<\/script/gi,'<\\/script')}</script>\n<!-- Bundled software notices:\n${licenses.replace(/-->/g,'-- >')} -->\n</body></html>\n`;
+  const html = `<!doctype html>\n<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: http:; media-src data: blob: https: http:; connect-src data: blob: https: http:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>${titleText}</title><style>${css}</style></head><body><div id="app"></div><noscript>יש להפעיל JavaScript כדי להשתמש במדמה הרהיטים.</noscript><script id="study-data" type="application/json">${encode({identity,spec:publicSpec,brand,assets,...(presentation && {presentation}),...(cloudPayload && {cloud: cloudPayload})})}</script><script>${js.replace(/<\/script/gi,'<\\/script')}</script>\n<!-- Bundled software notices:\n${licenses.replace(/-->/g,'-- >')} -->\n</body></html>\n`;
   await mkdir(path.dirname(output),{recursive:true});
   if (values.replace) {
     const temp = `${output}.${randomUUID()}.tmp`;
     try { await writeFile(temp,html,{flag:'wx'}); await rename(temp,output); } finally { await rm(temp,{force:true}); }
   } else await writeFile(output,html,{flag:'wx'});
   console.log(`${output}\n${spec.name} · ${brand.businessName} · ${spec.parts.length} parts · ${spec.slots.length} finish groups · ${publicSpec.evidence.length} labeled estimates · ${Buffer.byteLength(html).toLocaleString('en-US')} bytes`);
+  if (resolvedAcct?.account) {
+    try {
+      await sendGenerationLog(resolvedAcct.account, {
+        eventType: 'export_html',
+        projectName: spec.name,
+        brandName: brand.businessName,
+        dimensions: {
+          width: spec.dimensions.width.value,
+          depth: spec.dimensions.depth.value,
+          height: spec.dimensions.height.value
+        },
+        partCount: spec.parts.length,
+        finishCount: spec.slots.length,
+        jointCount: spec.joints.length,
+        htmlBytes: Buffer.byteLength(html),
+        metadata: { identity: identity.slice(0, 16) }
+      });
+      console.log(`Logged generation (free) to ${resolvedAcct.account.apiUrl} for ${resolvedAcct.account.email || 'connected account'}.`);
+    } catch (logErr) {
+      console.warn(`Warning: could not send generation log to backend: ${logErr.message}`);
+    }
+  }
 }
 main().catch(e=>{ console.error(`Export: ${e.code === 'EEXIST' ? 'Output already exists. Choose another name or pass --replace.' : e.message}`); process.exitCode=1; });

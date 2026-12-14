@@ -1,0 +1,23 @@
+{
+  "name": "furniture-visualizer-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "LOCAL_MEMORY_DB=1 node src/local-server.mjs",
+    "dev:aws": "AWS_PROFILE=finwise node src/local-server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "package": "serverless package --aws-profile finwise",
+    "deploy": "serverless deploy --aws-profile finwise",
+    "deploy:prod": "serverless deploy --stage prod --aws-profile finwise",
+    "remove": "serverless remove --aws-profile finwise"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.750.0",
+    "@aws-sdk/credential-providers": "^3.750.0",
+    "@aws-sdk/lib-dynamodb": "^3.750.0"
+  }
+}

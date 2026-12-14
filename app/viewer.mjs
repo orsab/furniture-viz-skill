@@ -17,8 +17,24 @@ import { createTranslator } from './i18n.mjs';
 import { ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
 import { buildSpecSheetModel, renderSpecSheetDOM, composeSpecSheetPng } from './spec-sheet.mjs';
 import { REACH_ZONE_COLORS } from './person-ai.mjs';
+import {
+  DEFAULT_VIEWER_API_URL,
+  blobToDataUri,
+  captureVideoFrameDataUri,
+  chooseStyleImage,
+  clearStoredCloudConfig,
+  connectViewerToken,
+  formatViewerCloudError,
+  listViewerMediaJobs,
+  pollViewerMediaJob,
+  requestKlingVideo,
+  requestStyleImages,
+  requestStyledImage,
+  resolveInitialCloudConfig,
+  saveStoredCloudConfig
+} from './html-cloud.mjs';
 
-const { spec, assets, identity, brand = null, presentation = null } = JSON.parse(document.getElementById('study-data').textContent);
+const { spec, assets, identity, brand = null, presentation = null, cloud = null } = JSON.parse(document.getElementById('study-data').textContent);
 const $ = id => document.getElementById(id);
 
 let lang = 'he';
@@ -133,6 +149,31 @@ let movieResolution = '720p';
 let movieIncludeOverlay = true;
 let movieRecordPct = 0;
 let moviePanel = null;
+let lastRecordedVideo = null;
+const initialCloud = resolveInitialCloudConfig({
+  embeddedCloud: cloud,
+  storage: typeof localStorage !== 'undefined' ? localStorage : null
+});
+const cloudState = {
+  apiUrl: initialCloud.apiUrl,
+  token: initialCloud.token,
+  connectedUser: null,
+  videoEditPrompt: '',
+  stylePrompt: '',
+  capturedFrameDataUri: '',
+  styleBatchId: null,
+  styleJobs: [],
+  selectedStyleJobId: null,
+  videoExtraPrompt: '',
+  uploadedVideoBlob: null,
+  uploadedVideoUrl: '',
+  uploadedVideoName: '',
+  videoJob: null,
+  allJobs: [],
+  jobsFilter: 'all',
+  busy: '',
+  error: ''
+};
 
 for (const preset of ROOM_WALL_PRESETS) {
   const btn = document.createElement('button');
@@ -565,6 +606,35 @@ function drawMovieOverlay(ctx, w, h, framePose) {
   ctx.restore();
 }
 
+function resetAiTeaserSession() {
+  cloudState.capturedFrameDataUri = '';
+  cloudState.styleBatchId = null;
+  cloudState.styleJobs = [];
+  cloudState.selectedStyleJobId = null;
+  cloudState.videoJob = null;
+  cloudState.error = '';
+}
+
+function completeRecordedTeaser({ blob, fileName, mime, durationSec }) {
+  if (lastRecordedVideo?.url) {
+    try { URL.revokeObjectURL(lastRecordedVideo.url); } catch {}
+  }
+  if (cloudState.uploadedVideoUrl) {
+    try { URL.revokeObjectURL(cloudState.uploadedVideoUrl); } catch {}
+  }
+  cloudState.uploadedVideoBlob = null;
+  cloudState.uploadedVideoUrl = '';
+  cloudState.uploadedVideoName = '';
+  resetAiTeaserSession();
+
+  const url = URL.createObjectURL(blob);
+  lastRecordedVideo = { blob, url, name: fileName, mime, durationSec };
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+}
+
 async function recordMovie() {
   if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
   if (!movieShots.length || movieRecording) return;
@@ -696,12 +766,8 @@ async function recordMovie() {
           if (avcDecoderConfig && samples.length > 0) {
             const mp4Bytes = muxAvcToMp4({ width: outW, height: outH, fps, avcDecoderConfig, samples });
             const blob = new Blob([mp4Bytes], { type: 'video/mp4' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${slug}-teaser-${Math.round(total)}s.mp4`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            const fileName = `${slug}-teaser-${Math.round(total)}s.mp4`;
+            completeRecordedTeaser({ blob, fileName, mime: 'video/mp4', durationSec: total });
             showNotice(tr.t('movieRecDoneFmt', { sec: total.toFixed(1), fmt: 'MP4' }));
             exportedViaWebCodecs = true;
           }
@@ -780,12 +846,8 @@ async function recordMovie() {
           const isMp4Out = actualType.includes('mp4');
           const ext = isMp4Out ? 'mp4' : 'webm';
           const blob = new Blob(chunks, { type: actualType });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${slug}-teaser-${Math.round(total)}s.${ext}`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          const fileName = `${slug}-teaser-${Math.round(total)}s.${ext}`;
+          completeRecordedTeaser({ blob, fileName, mime: actualType, durationSec: total });
           if (movieFormat === 'mp4' && !isMp4Out) {
             showNotice(tr.t('movieRecMp4FallbackWebm'));
           } else {
@@ -830,6 +892,13 @@ async function recordMovie() {
     moviePanel?.sync();
   }
 }
+
+const toViewerCloudError = (err, opts = {}) => formatViewerCloudError(err, {
+  globalErrorText: tr.t('movieCloudGlobalError'),
+  authErrorText: tr.t('movieCloudInvalidToken'),
+  proRequiredText: tr.t('movieCloudProRequired'),
+  ...opts
+});
 
 const movieCtrl = {
   getShots: () => movieShots,
@@ -922,10 +991,382 @@ const movieCtrl = {
     for (let i = 0; i < index; i++) offset += movieShots[i].durationSec;
     seekMovie(offset, { applyAction: true });
   },
+  async exportAiKit() {
+    if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
+    try {
+      const slug = spec.name.replace(/[^a-z\d]+/gi, '-').replace(/^-|-$/g, '').slice(0, 64) || 'furniture';
+      const { blob } = await scene.exportPng({ scale: 2, transparent: false, includeGuides: false, includeCaption: false });
+      const pngUrl = URL.createObjectURL(blob);
+      const aImg = document.createElement('a');
+      aImg.href = pngUrl;
+      aImg.download = `${slug}-ref.png`;
+      aImg.click();
+      setTimeout(() => URL.revokeObjectURL(pngUrl), 1500);
+
+      const finishNames = spec.slots.map(s => {
+        const f = state.finishes[s.id];
+        const preset = s.finishes[f?.index ?? 0];
+        return `${s.label}: ${preset?.name || f?.tint || ''}`;
+      });
+      const kit = {
+        format: 'form-study/ai-kit@1',
+        videoModel: 'kling-4.0-edit',
+        projectName: spec.name,
+        brandName: brand?.businessName || null,
+        style: movieTeaserStyle,
+        durationSec: Math.max(3, Math.min(15, Math.round(movieTeaserSeconds))),
+        dimensions: state.dimensions,
+        finishes: finishNames,
+        shots: movieShots.map(s => ({ animation: s.animation, sceneAction: s.sceneAction, durationSec: s.durationSec })),
+        step1StyleImagesCommand: `node tools/media.mjs style-images --style ${movieTeaserStyle} --project ${JSON.stringify(spec.name)} --ref ${slug}-ref.png --prompt "Warm architectural studio daylight, tactile natural materials" --wait`,
+        step2SelectStyleCommand: 'node tools/media.mjs select-style --job <CHOSEN_STYLE_JOB_ID>',
+        step3RealisticVideoCommand: `node tools/media.mjs video --ref-video ${slug}-teaser.mp4 --style-job <CHOSEN_STYLE_JOB_ID> --seconds ${Math.max(3, Math.min(15, Math.round(movieTeaserSeconds)))} --project ${JSON.stringify(spec.name)} --wait`,
+        cliCommand: `node tools/media.mjs video --ref-video ${slug}-teaser.mp4 --style-job <CHOSEN_STYLE_JOB_ID> --seconds ${Math.max(3, Math.min(15, Math.round(movieTeaserSeconds)))} --project ${JSON.stringify(spec.name)} --wait`
+      };
+      const jsonBlob = new Blob([JSON.stringify(kit, null, 2)], { type: 'application/json' });
+      const jsonUrl = URL.createObjectURL(jsonBlob);
+      const aJson = document.createElement('a');
+      aJson.href = jsonUrl;
+      aJson.download = `${slug}-ai-kit.json`;
+      aJson.click();
+      setTimeout(() => URL.revokeObjectURL(jsonUrl), 1500);
+      showNotice(tr.t('movieAiKitNotice'));
+    } catch (err) {
+      showNotice(tr.t('noticeExportFailed', { message: err?.message || String(err) }));
+    }
+  },
   play: playMovie,
   stop: () => stopMovie(),
   record: recordMovie,
-  stopRecording: () => { movieAbortRecord = true; }
+  stopRecording: () => { movieAbortRecord = true; },
+  getCloudState: () => cloudState,
+  setCloudDraft(patch) {
+    if (!patch || typeof patch !== 'object') return;
+    if (patch.apiUrl !== undefined) cloudState.apiUrl = String(patch.apiUrl);
+    if (patch.token !== undefined) cloudState.token = String(patch.token);
+    if (patch.stylePrompt !== undefined) cloudState.stylePrompt = String(patch.stylePrompt);
+    if (patch.videoExtraPrompt !== undefined) cloudState.videoExtraPrompt = String(patch.videoExtraPrompt);
+  },
+  getReadyVideoInfo() {
+    if (cloudState.uploadedVideoBlob) {
+      return {
+        blob: cloudState.uploadedVideoBlob,
+        url: cloudState.uploadedVideoUrl,
+        name: cloudState.uploadedVideoName || cloudState.uploadedVideoBlob.name || 'teaser.mp4',
+        source: 'uploaded'
+      };
+    }
+    return lastRecordedVideo ? { ...lastRecordedVideo, source: 'recorded' } : null;
+  },
+  setUploadedVideoFile(file) {
+    if (cloudState.uploadedVideoUrl) {
+      try { URL.revokeObjectURL(cloudState.uploadedVideoUrl); } catch {}
+    }
+    cloudState.uploadedVideoBlob = file || null;
+    cloudState.uploadedVideoUrl = file ? URL.createObjectURL(file) : '';
+    cloudState.uploadedVideoName = file ? file.name : '';
+    resetAiTeaserSession();
+    moviePanel?.sync();
+  },
+  async refreshCloudJobs({ hydrate = true } = {}) {
+    if (!cloudState.token || !cloudState.connectedUser) return;
+    try {
+      const res = await listViewerMediaJobs({
+        apiUrl: cloudState.apiUrl || DEFAULT_VIEWER_API_URL,
+        token: cloudState.token
+      });
+      const jobs = res.jobs || [];
+      cloudState.allJobs = jobs;
+      if (hydrate) {
+        const selected = jobs.find(j => j.selected && (j.kind === 'style_image' || j.kind === 'image'));
+        if (!cloudState.selectedStyleJobId && selected) {
+          cloudState.selectedStyleJobId = selected.jobId;
+        }
+        if (!cloudState.styleJobs.length) {
+          const batchId = selected?.batchId || jobs.find(j => j.kind === 'style_image')?.batchId || null;
+          if (batchId) {
+            cloudState.styleBatchId = batchId;
+            cloudState.styleJobs = jobs
+              .filter(j => j.batchId === batchId && j.kind === 'style_image')
+              .sort((a, b) => (a.variantIndex || 0) - (b.variantIndex || 0));
+          }
+        }
+        if (!cloudState.videoJob) {
+          cloudState.videoJob = jobs.find(j => j.kind === 'video') || null;
+        }
+      }
+      moviePanel?.sync();
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      moviePanel?.sync();
+    }
+  },
+  setCloudJobsFilter(filter) {
+    cloudState.jobsFilter = filter === 'project' ? 'project' : 'all';
+    moviePanel?.sync();
+  },
+  async captureMediaFrame(videoEl = null) {
+    const player = videoEl || (typeof document !== 'undefined' ? document.getElementById('movie-teaser-player') : null);
+    if (player && player.src && (player.readyState ?? 0) < 2) {
+      await new Promise(resolve => {
+        const done = () => {
+          player.removeEventListener('loadeddata', done);
+          player.removeEventListener('canplay', done);
+          resolve();
+        };
+        player.addEventListener('loadeddata', done);
+        player.addEventListener('canplay', done);
+        setTimeout(done, 1500);
+      });
+    }
+    let frameUri = captureVideoFrameDataUri(player);
+    if (!frameUri) {
+      if (!scene) throw new Error(tr.t('noticeWait3d'));
+      const { blob } = await scene.exportPng({ scale: 1.5, transparent: false, includeGuides: false, includeCaption: false });
+      frameUri = await blobToDataUri(blob);
+    }
+    cloudState.capturedFrameDataUri = frameUri;
+    return frameUri;
+  },
+  async saveAndConnectToken({ silent = false } = {}) {
+    const apiUrl = (cloudState.apiUrl || DEFAULT_VIEWER_API_URL).trim();
+    const token = cloudState.token.trim();
+    if (!token) {
+      if (!silent) {
+        cloudState.error = tr.t('movieCloudNeedToken');
+        moviePanel?.sync();
+        showNotice(cloudState.error);
+      }
+      return;
+    }
+    cloudState.busy = 'connect';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+      const saved = saveStoredCloudConfig(storage, { apiUrl, token });
+      cloudState.apiUrl = saved.apiUrl;
+      cloudState.token = saved.token;
+      const conn = await connectViewerToken({ apiUrl: saved.apiUrl, token: saved.token });
+      cloudState.connectedUser = conn.user;
+      cloudState.videoEditPrompt = conn.videoEditPrompt || '';
+      await this.refreshCloudJobs({ hydrate: true });
+      if (!silent) {
+        const msg = tr.t('movieCloudSavedNotice', {
+          email: conn.user.email,
+          plan: String(conn.user.plan || 'free').toUpperCase()
+        });
+        showNotice(msg);
+      }
+    } catch (err) {
+      cloudState.connectedUser = null;
+      cloudState.allJobs = [];
+      if (!silent) {
+        cloudState.error = toViewerCloudError(err, { isAuthAction: true });
+        showNotice(cloudState.error);
+      }
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  },
+  clearCloudToken() {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    clearStoredCloudConfig(storage);
+    cloudState.token = '';
+    cloudState.connectedUser = null;
+    cloudState.videoEditPrompt = '';
+    cloudState.allJobs = [];
+    resetAiTeaserSession();
+    showNotice(tr.t('movieCloudClearedNotice'));
+    moviePanel?.sync();
+  },
+  async generateAiSingleImage(videoEl = null) {
+    if (!cloudState.connectedUser || !cloudState.token) {
+      cloudState.error = tr.t('movieCloudNeedToken');
+      moviePanel?.sync();
+      return;
+    }
+    cloudState.busy = 'image';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const frameUri = await this.captureMediaFrame(videoEl);
+      const res = await requestStyledImage({
+        apiUrl: cloudState.apiUrl,
+        token: cloudState.token,
+        payload: {
+          style: movieTeaserStyle,
+          projectName: spec.name,
+          prompt: cloudState.stylePrompt.trim(),
+          aspectRatio: '16:9',
+          referenceImages: [{ dataUri: frameUri, name: 'player-frame.png' }]
+        }
+      });
+      let created = res.job;
+      for (let i = 0; i < 40 && created && created.status !== 'completed' && created.status !== 'failed'; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        created = (await pollViewerMediaJob({ apiUrl: cloudState.apiUrl, token: cloudState.token, jobId: created.jobId })).job;
+      }
+      if (created?.status === 'failed') {
+        cloudState.error = tr.t('movieCloudGlobalError');
+        showNotice(cloudState.error);
+      }
+      await this.refreshCloudJobs({ hydrate: false });
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      showNotice(cloudState.error);
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  },
+  async generateAiStyleImages(videoEl = null) {
+    if (!cloudState.connectedUser || !cloudState.token) {
+      cloudState.error = tr.t('movieCloudNeedToken');
+      moviePanel?.sync();
+      return;
+    }
+    cloudState.busy = 'styles';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const frameUri = await this.captureMediaFrame(videoEl);
+      const res = await requestStyleImages({
+        apiUrl: cloudState.apiUrl,
+        token: cloudState.token,
+        payload: {
+          style: movieTeaserStyle,
+          projectName: spec.name,
+          prompt: cloudState.stylePrompt.trim(),
+          aspectRatio: '16:9',
+          count: 2,
+          referenceImages: [{ dataUri: frameUri, name: 'player-frame.png' }]
+        }
+      });
+      cloudState.styleBatchId = res.batchId;
+      cloudState.styleJobs = res.jobs || [];
+      cloudState.selectedStyleJobId = null;
+      await this.refreshCloudJobs({ hydrate: false });
+
+      for (let i = 0; i < 40; i++) {
+        const pending = cloudState.styleJobs.filter(j => j.status !== 'completed' && j.status !== 'failed');
+        if (!pending.length) break;
+        await new Promise(r => setTimeout(r, 1500));
+        const updated = await Promise.all(
+          pending.map(j => pollViewerMediaJob({ apiUrl: cloudState.apiUrl, token: cloudState.token, jobId: j.jobId }).then(r => r.job).catch(() => j))
+        );
+        const byId = new Map(updated.map(j => [j.jobId, j]));
+        cloudState.styleJobs = cloudState.styleJobs.map(j => byId.get(j.jobId) || j);
+        moviePanel?.sync();
+      }
+      if (cloudState.styleJobs.some(j => j.status === 'failed')) {
+        cloudState.error = tr.t('movieCloudGlobalError');
+        showNotice(cloudState.error);
+      }
+      await this.refreshCloudJobs({ hydrate: false });
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      showNotice(cloudState.error);
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  },
+  async selectAiStyleImage(jobId) {
+    cloudState.busy = 'select';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const res = await chooseStyleImage({ apiUrl: cloudState.apiUrl, token: cloudState.token, jobId });
+      cloudState.selectedStyleJobId = res.job.jobId;
+      cloudState.styleJobs = cloudState.styleJobs.map(j => ({
+        ...j,
+        selected: j.jobId === res.job.jobId
+      }));
+      await this.refreshCloudJobs({ hydrate: false });
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      showNotice(cloudState.error);
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  },
+  async generateAiRealisticVideo() {
+    const readyVideo = this.getReadyVideoInfo();
+    if (!cloudState.selectedStyleJobId || !readyVideo?.blob) {
+      cloudState.error = tr.t('movieAiNeedStyleAndVideo');
+      moviePanel?.sync();
+      showNotice(cloudState.error);
+      return;
+    }
+    cloudState.busy = 'video';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const videoUri = await blobToDataUri(readyVideo.blob);
+      const durationSec = Math.max(2, Math.min(15, Math.round(getSequenceDuration(movieShots) || movieTeaserSeconds)));
+      const res = await requestKlingVideo({
+        apiUrl: cloudState.apiUrl,
+        token: cloudState.token,
+        payload: {
+          style: movieTeaserStyle,
+          projectName: spec.name,
+          durationSec,
+          aspectRatio: '16:9',
+          sourceJobId: cloudState.selectedStyleJobId,
+          referenceVideo: { dataUri: videoUri, name: readyVideo.name || 'teaser.mp4' },
+          prompt: cloudState.videoExtraPrompt.trim()
+        }
+      });
+      cloudState.videoJob = res.job;
+      await this.refreshCloudJobs({ hydrate: false });
+
+      for (let i = 0; i < 40 && cloudState.videoJob && cloudState.videoJob.status !== 'completed' && cloudState.videoJob.status !== 'failed'; i++) {
+        await new Promise(r => setTimeout(r, 1500));
+        const pollRes = await pollViewerMediaJob({ apiUrl: cloudState.apiUrl, token: cloudState.token, jobId: cloudState.videoJob.jobId });
+        cloudState.videoJob = pollRes.job;
+        moviePanel?.sync();
+      }
+      if (cloudState.videoJob?.status === 'failed') {
+        cloudState.error = tr.t('movieCloudGlobalError');
+        showNotice(cloudState.error);
+      }
+      await this.refreshCloudJobs({ hydrate: false });
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      showNotice(cloudState.error);
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  },
+  async pollAiJob(jobId) {
+    cloudState.busy = 'poll';
+    cloudState.error = '';
+    moviePanel?.sync();
+    try {
+      const res = await pollViewerMediaJob({ apiUrl: cloudState.apiUrl, token: cloudState.token, jobId });
+      const updated = res.job;
+      if (cloudState.videoJob?.jobId === updated.jobId) {
+        cloudState.videoJob = updated;
+      } else {
+        cloudState.styleJobs = cloudState.styleJobs.map(j => (j.jobId === updated.jobId ? { ...j, ...updated } : j));
+      }
+      if (updated?.status === 'failed') {
+        cloudState.error = tr.t('movieCloudGlobalError');
+        showNotice(cloudState.error);
+      }
+      await this.refreshCloudJobs({ hydrate: false });
+    } catch (err) {
+      cloudState.error = toViewerCloudError(err);
+      showNotice(cloudState.error);
+    } finally {
+      cloudState.busy = '';
+      moviePanel?.sync();
+    }
+  }
 };
 
 function applyStaticStrings() {
@@ -1739,6 +2180,9 @@ window.addEventListener('resize', closeContextMenu);
 applyStaticStrings();
 controls();
 moviePanel = mountMoviePanel($('movie'), spec, tr, movieCtrl);
+if (cloudState.token) {
+  movieCtrl.saveAndConnectToken({ silent: true });
+}
 if (presentation) applyPresentation();
 const cameras = [...document.querySelectorAll('.camera-bar button,.camera-bar select')];
 for (const c of cameras) c.setAttribute('aria-disabled', 'true');

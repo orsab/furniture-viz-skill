@@ -54,6 +54,9 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
   let previewBtn = null;
   let recordBtn = null;
   let shotCards = [];
+  let showToken = false;
+  let teaserPlayerEl = null;
+  let teaserPlayerSrc = '';
 
   function syncPlayback() {
     const shots = ctrl.getShots();
@@ -245,8 +248,327 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
     ovBox.addEventListener('change', () => ctrl.setIncludeOverlay?.(ovBox.checked));
     ovLabel.append(ovBox, el('span', null, tr.t('movieOverlayLabel')));
     exportRow.append(fmtLabel, resLabel);
-    transportCard.append(exportRow, ovLabel);
+    const aiKitBtn = el('button', 'chip-button movie-ai-kit-btn', tr.t('movieExportAiKit'));
+    aiKitBtn.type = 'button';
+    aiKitBtn.disabled = isBusy;
+    aiKitBtn.addEventListener('click', () => {
+      ctrl.exportAiKit?.();
+    });
+    transportCard.append(exportRow, ovLabel, aiKitBtn);
     panel.append(transportCard);
+
+    // 2b. Skill Token Connection & Pro Kling 4.0 Edit Studio
+    if (ctrl.getCloudState) {
+      const cloud = ctrl.getCloudState();
+      const cloudCard = el('section', 'movie-card movie-cloud-card');
+      const cloudHead = el('div', 'movie-cloud-head');
+      cloudHead.append(el('h3', null, tr.t('movieCloudTitle')));
+      const badgeText = cloud.connectedUser
+        ? tr.t('movieCloudConnected', {
+            email: cloud.connectedUser.email,
+            plan: String(cloud.connectedUser.plan || 'free').toUpperCase()
+          })
+        : tr.t('movieCloudDisconnected');
+      const badge = el('span', cloud.connectedUser ? 'movie-cloud-badge is-connected' : 'movie-cloud-badge', badgeText);
+      cloudHead.append(badge);
+      cloudCard.append(cloudHead, el('p', 'hint', tr.t('movieCloudHint')));
+
+      const tokLabel = el('label', 'field movie-field-compact');
+      tokLabel.append(el('span', 'field-title', tr.t('movieCloudTokenLabel')));
+      const tokWrap = el('div', 'movie-token-wrap');
+      const tokInput = el('input');
+      tokInput.type = showToken ? 'text' : 'password';
+      tokInput.dir = 'ltr';
+      tokInput.autocomplete = 'off';
+      tokInput.value = cloud.token || '';
+      tokInput.placeholder = tr.t('movieCloudTokenPlaceholder');
+      tokInput.addEventListener('input', () => ctrl.setCloudDraft?.({ token: tokInput.value }));
+      const toggleTokBtn = el('button', 'chip-button', tr.t(showToken ? 'movieCloudHideToken' : 'movieCloudShowToken'));
+      toggleTokBtn.type = 'button';
+      toggleTokBtn.addEventListener('click', () => {
+        showToken = !showToken;
+        tokInput.type = showToken ? 'text' : 'password';
+        toggleTokBtn.textContent = tr.t(showToken ? 'movieCloudHideToken' : 'movieCloudShowToken');
+      });
+      tokWrap.append(tokInput, toggleTokBtn);
+      tokLabel.append(tokWrap);
+
+      const cloudBtns = el('div', 'movie-cloud-actions');
+      const connectBtn = el('button', 'primary', tr.t('movieCloudConnectBtn'));
+      connectBtn.type = 'button';
+      connectBtn.disabled = Boolean(cloud.busy);
+      connectBtn.addEventListener('click', () => ctrl.saveAndConnectToken?.());
+      const clearBtn = el('button', null, tr.t('movieCloudClearBtn'));
+      clearBtn.type = 'button';
+      clearBtn.disabled = Boolean(cloud.busy);
+      clearBtn.addEventListener('click', () => ctrl.clearCloudToken?.());
+      cloudBtns.append(connectBtn, clearBtn);
+
+      cloudCard.append(tokLabel, cloudBtns);
+
+      if (cloud.error) {
+        cloudCard.append(el('p', 'movie-cloud-err', cloud.error));
+      }
+
+      const isProUser = cloud.connectedUser && (cloud.connectedUser.plan === 'pro' || cloud.connectedUser.role === 'superadmin');
+      if (cloud.connectedUser && !isProUser) {
+        const upgradeP = el('p', 'hint', `${tr.t('movieCloudProRequired')} `);
+        const adminA = el('a', null, `${cloud.apiUrl}/admin`);
+        adminA.href = `${cloud.apiUrl}/admin`;
+        adminA.target = '_blank';
+        adminA.rel = 'noopener';
+        upgradeP.append(adminA);
+        cloudCard.append(upgradeP);
+      }
+
+      if (isProUser) {
+        const readyVideo = ctrl.getReadyVideoInfo?.();
+        const mkUploadField = () => {
+          const upLabel = el('label', 'field movie-field-compact');
+          upLabel.append(el('span', 'field-title', tr.t('movieAiUploadVideoLabel')));
+          const vidFileInput = el('input');
+          vidFileInput.type = 'file';
+          vidFileInput.accept = 'video/mp4,video/webm,video/quicktime';
+          vidFileInput.disabled = Boolean(cloud.busy);
+          vidFileInput.addEventListener('change', () => ctrl.setUploadedVideoFile?.(vidFileInput.files?.[0] || null));
+          upLabel.append(vidFileInput);
+          return upLabel;
+        };
+        const mkStylePromptLabel = () => {
+          const promptLabel = el('label', 'field movie-field-compact');
+          promptLabel.append(el('span', 'field-title', tr.t('movieAiStylePromptLabel')));
+          const styleTa = el('textarea');
+          styleTa.rows = 2;
+          styleTa.value = cloud.stylePrompt || '';
+          styleTa.placeholder = tr.t('movieAiStylePromptPlaceholder');
+          styleTa.addEventListener('input', () => ctrl.setCloudDraft?.({ stylePrompt: styleTa.value }));
+          promptLabel.append(styleTa);
+          return promptLabel;
+        };
+
+        if (!readyVideo) {
+          const waitStep = el('div', 'movie-ai-step');
+          waitStep.append(el('p', 'hint', tr.t('movieAiRecordFirstHint')), mkUploadField(), mkStylePromptLabel());
+          const singleImgBtn = el('button', 'primary', cloud.busy === 'image' ? tr.t('movieAiBusySingleImg') : tr.t('movieAiGenSingleImgBtn'));
+          singleImgBtn.type = 'button';
+          singleImgBtn.disabled = Boolean(cloud.busy) || isBusy;
+          singleImgBtn.addEventListener('click', () => ctrl.generateAiSingleImage?.());
+          waitStep.append(singleImgBtn);
+          cloudCard.append(waitStep);
+        } else {
+          // Inner player for recorded/uploaded teaser MP4
+          const playerStep = el('div', 'movie-ai-step movie-teaser-player-box');
+          const pHead = el('div', 'movie-cloud-head');
+          pHead.append(el('h4', null, tr.t('movieAiPlayerTitle')), el('span', 'movie-cloud-badge', readyVideo.name));
+          playerStep.append(pHead);
+
+          if (!teaserPlayerEl) {
+            teaserPlayerEl = document.createElement('video');
+            teaserPlayerEl.id = 'movie-teaser-player';
+            teaserPlayerEl.controls = true;
+            teaserPlayerEl.playsInline = true;
+            teaserPlayerEl.muted = true;
+          }
+          if (readyVideo.url && teaserPlayerSrc !== readyVideo.url) {
+            teaserPlayerEl.src = readyVideo.url;
+            teaserPlayerSrc = readyVideo.url;
+          }
+          playerStep.append(teaserPlayerEl, el('p', 'hint', tr.t('movieAiPlayerFrameHint')), mkUploadField());
+          cloudCard.append(playerStep);
+
+          // Step 1: Ask for style prompt & generate 2 style image examples (or single AI image) from current player frame
+          const step1 = el('div', 'movie-ai-step');
+          step1.append(el('h4', null, tr.t('movieAiStep1Title')), mkStylePromptLabel());
+
+          const gen2Btn = el('button', 'primary', cloud.busy === 'styles' ? tr.t('movieAiBusy2Styles') : tr.t('movieAiGen2Btn'));
+          gen2Btn.type = 'button';
+          gen2Btn.disabled = Boolean(cloud.busy) || isBusy;
+          gen2Btn.addEventListener('click', () => ctrl.generateAiStyleImages?.(teaserPlayerEl));
+
+          const singleImgBtn = el('button', 'chip-button', cloud.busy === 'image' ? tr.t('movieAiBusySingleImg') : tr.t('movieAiGenSingleImgBtn'));
+          singleImgBtn.type = 'button';
+          singleImgBtn.disabled = Boolean(cloud.busy) || isBusy;
+          singleImgBtn.addEventListener('click', () => ctrl.generateAiSingleImage?.(teaserPlayerEl));
+
+          step1.append(gen2Btn, singleImgBtn);
+
+          if (cloud.capturedFrameDataUri) {
+            const snapRow = el('div', 'movie-captured-frame');
+            const snapImg = el('img');
+            snapImg.src = cloud.capturedFrameDataUri;
+            snapImg.alt = tr.t('movieAiCapturedFrameLabel');
+            snapRow.append(snapImg, el('span', 'muted', tr.t('movieAiCapturedFrameLabel')));
+            step1.append(snapRow);
+          }
+
+          if (cloud.styleJobs?.length > 0) {
+            const grid = el('div', 'movie-ai-grid');
+            cloud.styleJobs.forEach((job, i) => {
+              const selected = Boolean(job.selected || cloud.selectedStyleJobId === job.jobId);
+              const card = el('div', selected ? 'movie-ai-card is-selected' : 'movie-ai-card');
+              card.append(el('strong', null, `#${job.variantIndex || i + 1} · ${job.variantLabel || job.style || ''}`));
+              if (job.outputUrl) {
+                const img = el('img');
+                img.src = job.outputUrl;
+                img.alt = job.variantLabel || `Style ${i + 1}`;
+                card.append(img);
+              }
+              card.append(el('span', 'muted', String(job.status || 'pending')));
+              const selBtn = el('button', selected ? 'chip-button primary' : 'chip-button', tr.t(selected ? 'movieAiChosenStyleBtn' : 'movieAiChooseStyleBtn'));
+              selBtn.type = 'button';
+              selBtn.disabled = Boolean(cloud.busy);
+              selBtn.addEventListener('click', () => ctrl.selectAiStyleImage?.(job.jobId));
+              card.append(selBtn);
+              if (job.status !== 'completed' && job.status !== 'failed') {
+                const pollBtn = el('button', 'chip-button', tr.t('movieAiPollBtn'));
+                pollBtn.type = 'button';
+                pollBtn.disabled = Boolean(cloud.busy);
+                pollBtn.addEventListener('click', () => ctrl.pollAiJob?.(job.jobId));
+                card.append(pollBtn);
+              }
+              grid.append(card);
+            });
+            step1.append(grid);
+          }
+          cloudCard.append(step1);
+
+          // Step 2: Realistic video (Kling 4.0 Edit) from generated teaser + chosen style image
+          if (cloud.styleJobs?.length > 0 || cloud.selectedStyleJobId || cloud.videoJob) {
+            const step2 = el('div', 'movie-ai-step');
+            step2.append(el('h4', null, tr.t('movieAiStep2Title')));
+            if (!cloud.selectedStyleJobId) {
+              step2.append(el('p', 'hint', tr.t('movieAiChooseOneFirst')));
+            }
+
+            const noteLabel = el('label', 'field movie-field-compact');
+            noteLabel.append(el('span', 'field-title', tr.t('movieAiExtraPromptLabel')));
+            const noteInput = el('input');
+            noteInput.type = 'text';
+            noteInput.value = cloud.videoExtraPrompt || '';
+            noteInput.addEventListener('input', () => ctrl.setCloudDraft?.({ videoExtraPrompt: noteInput.value }));
+            noteLabel.append(noteInput);
+
+            const genVidBtn = el('button', 'primary', cloud.busy === 'video' ? tr.t('movieAiBusyVideo') : tr.t('movieAiGenVideoBtn'));
+            genVidBtn.type = 'button';
+            genVidBtn.disabled = Boolean(cloud.busy) || isBusy || !cloud.selectedStyleJobId;
+            genVidBtn.addEventListener('click', () => ctrl.generateAiRealisticVideo?.());
+            step2.append(noteLabel, genVidBtn);
+
+            if (cloud.videoJob) {
+              const outBox = el('div', 'movie-ai-video-out');
+              outBox.append(el('strong', null, `${cloud.videoJob.modelId || 'kling-4.0-edit'} · ${cloud.videoJob.status}`));
+              if (cloud.videoJob.outputUrl) {
+                const vid = el('video');
+                vid.controls = true;
+                vid.src = cloud.videoJob.outputUrl;
+                const link = el('a', null, tr.t('movieAiOpenOutput'));
+                link.href = cloud.videoJob.outputUrl;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                outBox.append(vid, link);
+              } else if (cloud.videoJob.status !== 'completed' && cloud.videoJob.status !== 'failed') {
+                const pollVidBtn = el('button', 'chip-button', tr.t('movieAiPollBtn'));
+                pollVidBtn.type = 'button';
+                pollVidBtn.disabled = Boolean(cloud.busy);
+                pollVidBtn.addEventListener('click', () => ctrl.pollAiJob?.(cloud.videoJob.jobId));
+                outBox.append(pollVidBtn);
+              }
+              step2.append(outBox);
+            }
+            cloudCard.append(step2);
+          }
+        }
+      }
+
+      // Mirrored AI generations fetched from backend with API token
+      if (cloud.connectedUser) {
+        const histStep = el('div', 'movie-ai-step movie-ai-gallery');
+        const hHead = el('div', 'movie-ai-gallery-head');
+        hHead.append(el('h4', null, tr.t('movieAiHistoryTitle')));
+        const refBtn = el('button', 'chip-button', tr.t('movieAiHistoryRefresh'));
+        refBtn.type = 'button';
+        refBtn.disabled = Boolean(cloud.busy);
+        refBtn.addEventListener('click', () => ctrl.refreshCloudJobs?.());
+        hHead.append(refBtn);
+
+        const filterRow = el('div', 'movie-ai-filter-row');
+        const filterAllBtn = el('button', 'chip-button', tr.t('movieAiHistoryAll'));
+        filterAllBtn.type = 'button';
+        filterAllBtn.setAttribute('aria-pressed', String((cloud.jobsFilter || 'all') === 'all'));
+        filterAllBtn.addEventListener('click', () => ctrl.setCloudJobsFilter?.('all'));
+        const filterProjBtn = el('button', 'chip-button', tr.t('movieAiHistoryProject'));
+        filterProjBtn.type = 'button';
+        filterProjBtn.setAttribute('aria-pressed', String(cloud.jobsFilter === 'project'));
+        filterProjBtn.addEventListener('click', () => ctrl.setCloudJobsFilter?.('project'));
+        filterRow.append(filterAllBtn, filterProjBtn);
+
+        const allJobs = cloud.allJobs || [];
+        const projKey = String(spec?.name || '').trim().toLowerCase();
+        const visibleJobs = cloud.jobsFilter === 'project' && projKey
+          ? allJobs.filter(j => String(j.projectName || '').trim().toLowerCase() === projKey)
+          : allJobs;
+
+        histStep.append(hHead, filterRow);
+        if (!visibleJobs.length) {
+          histStep.append(el('p', 'hint', tr.t('movieAiHistoryEmpty')));
+        } else {
+          const list = el('div', 'movie-ai-history-list');
+          for (const job of visibleJobs.slice(0, 20)) {
+            const isSel = Boolean(job.selected || cloud.selectedStyleJobId === job.jobId);
+            const item = el('div', isSel ? 'movie-ai-history-item movie-ai-card is-selected' : 'movie-ai-history-item');
+            const top = el('div', 'movie-cloud-head');
+            top.append(
+              el('strong', null, `${String(job.kind || 'media').toUpperCase()} · ${job.variantLabel || job.style || 'showcase'}`),
+              el('span', isSel ? 'movie-cloud-badge is-connected' : 'movie-cloud-badge', String(job.status || 'pending'))
+            );
+            item.append(top);
+            item.append(el('span', 'muted', [job.projectName, job.modelId, (job.createdAt || '').replace('T', ' ').slice(0, 16)].filter(Boolean).join(' · ')));
+            if (job.outputUrl) {
+              if (job.kind === 'video') {
+                const v = document.createElement('video');
+                v.controls = true;
+                v.src = job.outputUrl;
+                item.append(v);
+              } else {
+                const im = document.createElement('img');
+                im.src = job.outputUrl;
+                im.alt = job.variantLabel || job.projectName || 'AI output';
+                item.append(im);
+              }
+            }
+            const act = el('div', 'movie-ai-filter-row');
+            if (isProUser && (job.kind === 'image' || job.kind === 'style_image')) {
+              const useBtn = el('button', isSel ? 'chip-button primary' : 'chip-button', tr.t(isSel ? 'movieAiChosenStyleBtn' : 'movieAiUseStyleBtn'));
+              useBtn.type = 'button';
+              useBtn.disabled = Boolean(cloud.busy);
+              useBtn.addEventListener('click', () => ctrl.selectAiStyleImage?.(job.jobId));
+              act.append(useBtn);
+            }
+            if (job.status !== 'completed' && job.status !== 'failed') {
+              const pollBtn = el('button', 'chip-button', tr.t('movieAiPollBtn'));
+              pollBtn.type = 'button';
+              pollBtn.disabled = Boolean(cloud.busy);
+              pollBtn.addEventListener('click', () => ctrl.pollAiJob?.(job.jobId));
+              act.append(pollBtn);
+            }
+            if (job.outputUrl) {
+              const a = document.createElement('a');
+              a.href = job.outputUrl;
+              a.target = '_blank';
+              a.rel = 'noopener';
+              a.textContent = tr.t('movieAiOpenOutput');
+              act.append(a);
+            }
+            if (act.childNodes.length) item.append(act);
+            list.append(item);
+          }
+          histStep.append(list);
+        }
+        cloudCard.append(histStep);
+      }
+
+      panel.append(cloudCard);
+    }
 
     // 3. Sequence Editor
     const seqCard = el('section', 'movie-seq');
