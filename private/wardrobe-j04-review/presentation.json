@@ -1,0 +1,13 @@
+{
+  "lighting": "daylight",
+  "backdrop": "room",
+  "wallColor": "#ded2c3",
+  "floor": "oak",
+  "cameraYaw": -19,
+  "inspector": "furniture",
+  "personVisible": false,
+  "showDimensions": false,
+  "autoplay": false,
+  "joints": {},
+  "options": {}
+}

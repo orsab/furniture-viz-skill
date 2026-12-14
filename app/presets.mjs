@@ -45,6 +45,33 @@ export const STUDIO_PRESETS = {
   }
 };
 
+export const DEFAULT_SUN_TIME = 11 * 60;
+const STUDIO_SUN = [-1.4, 2.4, 1.7];
+const sunrise = 6 * 60, dayLength = 12 * 60;
+const referencePhase = (DEFAULT_SUN_TIME - sunrise) / dayLength;
+const referenceSun = Math.sin(Math.PI * referencePhase);
+const referenceElevation = Math.asin(STUDIO_SUN[1] / Math.hypot(...STUDIO_SUN));
+const referenceAzimuth = Math.atan2(STUDIO_SUN[0], STUDIO_SUN[2]);
+
+// An illustrative 06:00–18:00 solar path, anchored to the approved 11:00 shot.
+export function sunAtMinute(minute) {
+  const phase = (minute - sunrise) / dayLength;
+  if (phase <= 0 || phase >= 1) return { direction: STUDIO_SUN, power: 0, warmth: 1, sky: 0.16 };
+  if (minute === DEFAULT_SUN_TIME) return { direction: STUDIO_SUN, power: 1, warmth: 0, sky: 1 };
+  const elevationFraction = Math.sin(Math.PI * phase);
+  const elevation = referenceElevation * (elevationFraction / referenceSun);
+  const azimuth = referenceAzimuth + Math.PI * (phase - referencePhase);
+  const horizontal = Math.cos(elevation);
+  const power = (elevationFraction / referenceSun) ** 1.08;
+  const t = Math.min(1, elevationFraction / 0.82);
+  return {
+    direction: [Math.sin(azimuth) * horizontal, Math.sin(elevation), Math.cos(azimuth) * horizontal],
+    power,
+    warmth: 0.9 * (1 - t*t*(3 - 2*t)),
+    sky: 0.16 + 0.84 * Math.sqrt(Math.min(1, power))
+  };
+}
+
 export const LED_TEMPS = {
   '2700': { id: '2700', kelvin: 2700, color: '#ffbd75', emissive: '#ffcf91' },
   '3500': { id: '3500', kelvin: 3500, color: '#ffd8a8', emissive: '#ffe4bd' },
@@ -60,7 +87,7 @@ export const ROOM_WALL_PRESETS = [
 ];
 
 export const ROOM_FLOOR_PRESETS = [
-  { id: 'oak', key: 'floorOak', baseHex: '#b8946e', grainHex: '#9c7853', lineHex: '#7d5f41' },
-  { id: 'stone', key: 'floorStone', baseHex: '#d9d3c8', grainHex: '#cbc4b7', lineHex: '#b3aba0' },
-  { id: 'concrete', key: 'floorConcrete', baseHex: '#9d9d9a', grainHex: '#8d8e8b', lineHex: '#737472' }
+  { id: 'oak', key: 'floorOak', baseHex: '#b8946e', surface: 'wood' },
+  { id: 'stone', key: 'floorStone', baseHex: '#d9d3c8', surface: 'stone' },
+  { id: 'concrete', key: 'floorConcrete', baseHex: '#9d9d9a', surface: 'concrete' }
 ];

@@ -266,6 +266,30 @@ test('walking rolls through heel strike and toe-off without sinking or floating'
   assert.ok(Math.min(...pitches) < -.08 && Math.max(...pitches) > .08, 'heel and toe lead at different points in the stride');
 });
 
+test('lowering onto a low bench keeps both shoes planted through the entire sit', () => {
+  const person = makeMannequin();
+  const bounds = new Box3();
+  const soles = [];
+  person.root.traverse(object => {
+    if (object.isMesh && object.material.color.getHex() === 0x57524d) soles.push(object);
+  });
+  assert.equal(soles.length, 2);
+  for (const character of CHARACTER_TYPES) {
+    const height = CHARACTER_PRESETS[character].defaultHeight;
+    person.update({ visible: true, character, height, build: 'regular', yaw: 0,
+      skin: '#ad8265', top: '#55756e', bottom: '#565755' });
+    for (let step = 0; step <= 20; step++) {
+      person.setMotion({ sitBlend: step / 20, seatHeightNorm: 340 / height });
+      person.root.updateMatrixWorld(true);
+      for (const sole of soles) {
+        const y = bounds.setFromObject(sole, true).min.y;
+        assert.ok(Math.abs(y) < 3, `${character} at ${step / 20}: floor offset ${y} mm`);
+      }
+    }
+    assert.ok(bounds.setFromObject(person.root, true).max.y < height * .86, `${character} should settle onto the bench`);
+  }
+});
+
 test('planFloorPath never walks through open doors even on 230+ part models or when start is inside door padding', async () => {
   assert.ok(AUTO_CLOSE_HOLD_SEC >= 2 && AUTO_CLOSE_HOLD_SEC <= 5);
   assert.ok(JOINT_AUTO_CLOSE_SEC >= 4 && JOINT_AUTO_CLOSE_SEC <= 10);

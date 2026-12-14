@@ -3,7 +3,9 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "setup": "node tools/setup.mjs",
     "connect": "node tools/connect.mjs",
@@ -21,5 +23,10 @@
     "backend:deploy": "npm --prefix backend run deploy",
     "test": "node --test test/*.test.mjs"
   },
-  "devDependencies": { "three": "0.187.0", "esbuild": "0.28.2", "ajv": "8.20.0" }
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "assemblyscript": "0.28.21",
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
 }

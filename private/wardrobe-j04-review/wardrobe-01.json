@@ -1,0 +1,2924 @@
+{
+  "version": 1,
+  "name": "Wardrobe 01 · six-leaf built-in",
+  "description": "J-04.1: double short hanging, three bays of linen-effect interiors, painted MDF fronts and a recessed gold pull line.",
+  "dimensions": {
+    "width": {
+      "min": 2500,
+      "value": 2500,
+      "max": 2500
+    },
+    "height": {
+      "min": 2950,
+      "value": 2950,
+      "max": 2950
+    },
+    "depth": {
+      "min": 500,
+      "value": 500,
+      "max": 500
+    }
+  },
+  "slots": [
+    {
+      "id": "ivory",
+      "label": "Painted fronts",
+      "finishes": [
+        {
+          "name": "Warm ivory · lacquer over MDF",
+          "color": "#e8ddd1",
+          "surface": "paint"
+        }
+      ]
+    },
+    {
+      "id": "linen",
+      "label": "Carcase & shelves",
+      "finishes": [
+        {
+          "name": "Linen-effect plywood facing",
+          "color": "#cfc1af",
+          "surface": "fabric"
+        }
+      ]
+    },
+    {
+      "id": "gold",
+      "label": "Pulls & rails",
+      "finishes": [
+        {
+          "name": "Satin warm gold",
+          "color": "#b68b4c",
+          "surface": "metal"
+        }
+      ]
+    }
+  ],
+  "options": [],
+  "joints": [
+    {
+      "id": "door-1",
+      "label": "Door 1",
+      "type": "hinge",
+      "pivot": [
+        -1248.5,
+        0,
+        250
+      ],
+      "travel": -90
+    },
+    {
+      "id": "door-2",
+      "label": "Door 2",
+      "type": "hinge",
+      "pivot": [
+        -421.5,
+        0,
+        250
+      ],
+      "travel": 90
+    },
+    {
+      "id": "door-3",
+      "label": "Door 3",
+      "type": "hinge",
+      "pivot": [
+        -418.5,
+        0,
+        250
+      ],
+      "travel": -90
+    },
+    {
+      "id": "door-4",
+      "label": "Door 4",
+      "type": "hinge",
+      "pivot": [
+        418.5,
+        0,
+        250
+      ],
+      "travel": 90
+    },
+    {
+      "id": "door-5",
+      "label": "Door 5",
+      "type": "hinge",
+      "pivot": [
+        421.5,
+        0,
+        250
+      ],
+      "travel": -90
+    },
+    {
+      "id": "door-6",
+      "label": "Door 6",
+      "type": "hinge",
+      "pivot": [
+        1248.5,
+        0,
+        250
+      ],
+      "travel": 90
+    },
+    {
+      "id": "bay-1-drawer-1",
+      "label": "Bay 1 · hidden drawer 1",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-1-drawer-2",
+      "label": "Bay 1 · hidden drawer 2",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-1-drawer-3",
+      "label": "Bay 1 · hidden drawer 3",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-1-drawer-4",
+      "label": "Bay 1 · hidden drawer 4",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-2-drawer-1",
+      "label": "Bay 2 · hidden drawer 1",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-2-drawer-2",
+      "label": "Bay 2 · hidden drawer 2",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-3-drawer-1",
+      "label": "Bay 3 · hidden drawer 1",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-3-drawer-2",
+      "label": "Bay 3 · hidden drawer 2",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-3-drawer-3",
+      "label": "Bay 3 · hidden drawer 3",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    },
+    {
+      "id": "bay-3-drawer-4",
+      "label": "Bay 3 · hidden drawer 4",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 312
+    }
+  ],
+  "switches": [],
+  "parts": [
+    {
+      "id": "back",
+      "shape": "box",
+      "size": [
+        2500,
+        2810,
+        20
+      ],
+      "center": [
+        0,
+        1465,
+        -240
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "end-left",
+      "shape": "box",
+      "size": [
+        20,
+        2810,
+        455
+      ],
+      "center": [
+        -1240,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "end-right",
+      "shape": "box",
+      "size": [
+        20,
+        2810,
+        455
+      ],
+      "center": [
+        1240,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "plinth",
+      "shape": "box",
+      "size": [
+        2500,
+        60,
+        471
+      ],
+      "center": [
+        0,
+        30,
+        5.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "base",
+      "shape": "box",
+      "size": [
+        2460,
+        20,
+        455
+      ],
+      "center": [
+        0,
+        70,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "top",
+      "shape": "box",
+      "size": [
+        2460,
+        20,
+        455
+      ],
+      "center": [
+        0,
+        2860,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "cornice",
+      "shape": "glb",
+      "size": [
+        2500,
+        80,
+        42
+      ],
+      "center": [
+        0,
+        2910,
+        229
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": "stepped-cornice.glb"
+    },
+    {
+      "id": "divider-1",
+      "shape": "box",
+      "size": [
+        20,
+        2770,
+        455
+      ],
+      "center": [
+        -420,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "divider-2",
+      "shape": "box",
+      "size": [
+        20,
+        2770,
+        455
+      ],
+      "center": [
+        420,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-1-fluted",
+      "shape": "glb",
+      "size": [
+        412,
+        980,
+        22
+      ],
+      "center": [
+        -1042.5,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-1",
+      "when": [],
+      "asset": "routed-412-980.glb"
+    },
+    {
+      "id": "door-1-smooth",
+      "shape": "glb",
+      "size": [
+        412,
+        1788,
+        22
+      ],
+      "center": [
+        -1042.5,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-1",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-1-pull-backing",
+      "shape": "box",
+      "size": [
+        412,
+        40,
+        3
+      ],
+      "center": [
+        -1042.5,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-2-fluted",
+      "shape": "glb",
+      "size": [
+        412,
+        980,
+        22
+      ],
+      "center": [
+        -627.5,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-2",
+      "when": [],
+      "asset": "routed-412-980.glb"
+    },
+    {
+      "id": "door-2-smooth",
+      "shape": "glb",
+      "size": [
+        412,
+        1788,
+        22
+      ],
+      "center": [
+        -627.5,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-2",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-2-pull-backing",
+      "shape": "box",
+      "size": [
+        412,
+        40,
+        3
+      ],
+      "center": [
+        -627.5,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-3-fluted",
+      "shape": "glb",
+      "size": [
+        417,
+        980,
+        22
+      ],
+      "center": [
+        -210,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-3",
+      "when": [],
+      "asset": "routed-417-980.glb"
+    },
+    {
+      "id": "door-3-smooth",
+      "shape": "glb",
+      "size": [
+        417,
+        1788,
+        22
+      ],
+      "center": [
+        -210,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-3",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-3-pull-backing",
+      "shape": "box",
+      "size": [
+        417,
+        40,
+        3
+      ],
+      "center": [
+        -210,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-4-fluted",
+      "shape": "glb",
+      "size": [
+        417,
+        980,
+        22
+      ],
+      "center": [
+        210,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-4",
+      "when": [],
+      "asset": "routed-417-980.glb"
+    },
+    {
+      "id": "door-4-smooth",
+      "shape": "glb",
+      "size": [
+        417,
+        1788,
+        22
+      ],
+      "center": [
+        210,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-4",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-4-pull-backing",
+      "shape": "box",
+      "size": [
+        417,
+        40,
+        3
+      ],
+      "center": [
+        210,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-5-fluted",
+      "shape": "glb",
+      "size": [
+        412,
+        980,
+        22
+      ],
+      "center": [
+        627.5,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-5",
+      "when": [],
+      "asset": "routed-412-980.glb"
+    },
+    {
+      "id": "door-5-smooth",
+      "shape": "glb",
+      "size": [
+        412,
+        1788,
+        22
+      ],
+      "center": [
+        627.5,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-5",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-5-pull-backing",
+      "shape": "box",
+      "size": [
+        412,
+        40,
+        3
+      ],
+      "center": [
+        627.5,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-5",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "door-6-fluted",
+      "shape": "glb",
+      "size": [
+        412,
+        980,
+        22
+      ],
+      "center": [
+        1042.5,
+        550,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-6",
+      "when": [],
+      "asset": "routed-412-980.glb"
+    },
+    {
+      "id": "door-6-smooth",
+      "shape": "glb",
+      "size": [
+        412,
+        1788,
+        22
+      ],
+      "center": [
+        1042.5,
+        1974,
+        239
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "door-6",
+      "when": [],
+      "asset": "painted-pull-edge.glb"
+    },
+    {
+      "id": "door-6-pull-backing",
+      "shape": "box",
+      "size": [
+        412,
+        40,
+        3
+      ],
+      "center": [
+        1042.5,
+        1060,
+        229.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "door-6",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-460",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        450,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-880",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        870,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-1210",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        1200,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-1540",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        1530,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-1870",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        1860,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-2200",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        2190,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-shelf-2530",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        -830,
+        2520,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        -830,
+        101,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -1191,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -469,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-back",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        15
+      ],
+      "center": [
+        -830,
+        171,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-liner",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        14
+      ],
+      "center": [
+        -830,
+        171,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-1-front",
+      "shape": "box",
+      "size": [
+        742,
+        176,
+        14
+      ],
+      "center": [
+        -830,
+        170,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        -830,
+        281,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -1191,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -469,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-back",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        15
+      ],
+      "center": [
+        -830,
+        351,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-liner",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        14
+      ],
+      "center": [
+        -830,
+        351,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-2-front",
+      "shape": "box",
+      "size": [
+        742,
+        176,
+        14
+      ],
+      "center": [
+        -830,
+        350,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        -830,
+        481,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-left",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        -1191,
+        561,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-right",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        -469,
+        561,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-back",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        15
+      ],
+      "center": [
+        -830,
+        561,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-liner",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        14
+      ],
+      "center": [
+        -830,
+        561,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-3-front",
+      "shape": "box",
+      "size": [
+        742,
+        196,
+        14
+      ],
+      "center": [
+        -830,
+        560,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        -830,
+        681,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-left",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        -1191,
+        761,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-right",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        -469,
+        761,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-back",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        15
+      ],
+      "center": [
+        -830,
+        761,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-liner",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        14
+      ],
+      "center": [
+        -830,
+        761,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-1-drawer-4-front",
+      "shape": "box",
+      "size": [
+        742,
+        196,
+        14
+      ],
+      "center": [
+        -830,
+        760,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-1-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-shelf-460",
+      "shape": "box",
+      "size": [
+        820,
+        20,
+        455
+      ],
+      "center": [
+        0,
+        450,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-shelf-1510",
+      "shape": "box",
+      "size": [
+        820,
+        20,
+        455
+      ],
+      "center": [
+        0,
+        1500,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-shelf-2530",
+      "shape": "box",
+      "size": [
+        820,
+        20,
+        455
+      ],
+      "center": [
+        0,
+        2520,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-bottom",
+      "shape": "box",
+      "size": [
+        756,
+        14,
+        403
+      ],
+      "center": [
+        0,
+        101,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -371,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        371,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-back",
+      "shape": "box",
+      "size": [
+        728,
+        126,
+        15
+      ],
+      "center": [
+        0,
+        171,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-liner",
+      "shape": "box",
+      "size": [
+        728,
+        126,
+        14
+      ],
+      "center": [
+        0,
+        171,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-1-front",
+      "shape": "box",
+      "size": [
+        762,
+        176,
+        14
+      ],
+      "center": [
+        0,
+        170,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-bottom",
+      "shape": "box",
+      "size": [
+        756,
+        14,
+        403
+      ],
+      "center": [
+        0,
+        281,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        -371,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        371,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-back",
+      "shape": "box",
+      "size": [
+        728,
+        126,
+        15
+      ],
+      "center": [
+        0,
+        351,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-liner",
+      "shape": "box",
+      "size": [
+        728,
+        126,
+        14
+      ],
+      "center": [
+        0,
+        351,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-2-drawer-2-front",
+      "shape": "box",
+      "size": [
+        762,
+        176,
+        14
+      ],
+      "center": [
+        0,
+        350,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-2-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-460",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        450,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-880",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        870,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-1210",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        1200,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-1540",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        1530,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-1870",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        1860,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-2200",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        2190,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-shelf-2530",
+      "shape": "box",
+      "size": [
+        800,
+        20,
+        455
+      ],
+      "center": [
+        830,
+        2520,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        830,
+        101,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        469,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        1191,
+        171,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-back",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        15
+      ],
+      "center": [
+        830,
+        171,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-liner",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        14
+      ],
+      "center": [
+        830,
+        171,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-1-front",
+      "shape": "box",
+      "size": [
+        742,
+        176,
+        14
+      ],
+      "center": [
+        830,
+        170,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        830,
+        281,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-left",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        469,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-right",
+      "shape": "box",
+      "size": [
+        14,
+        126,
+        403
+      ],
+      "center": [
+        1191,
+        351,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-back",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        15
+      ],
+      "center": [
+        830,
+        351,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-liner",
+      "shape": "box",
+      "size": [
+        708,
+        126,
+        14
+      ],
+      "center": [
+        830,
+        351,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-2-front",
+      "shape": "box",
+      "size": [
+        742,
+        176,
+        14
+      ],
+      "center": [
+        830,
+        350,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        830,
+        481,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-left",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        469,
+        561,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-right",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        1191,
+        561,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-back",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        15
+      ],
+      "center": [
+        830,
+        561,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-liner",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        14
+      ],
+      "center": [
+        830,
+        561,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-3-front",
+      "shape": "box",
+      "size": [
+        742,
+        196,
+        14
+      ],
+      "center": [
+        830,
+        560,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-bottom",
+      "shape": "box",
+      "size": [
+        736,
+        14,
+        403
+      ],
+      "center": [
+        830,
+        681,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-left",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        469,
+        761,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-right",
+      "shape": "box",
+      "size": [
+        14,
+        146,
+        403
+      ],
+      "center": [
+        1191,
+        761,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-back",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        15
+      ],
+      "center": [
+        830,
+        761,
+        -196.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-liner",
+      "shape": "box",
+      "size": [
+        708,
+        146,
+        14
+      ],
+      "center": [
+        830,
+        761,
+        192
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "bay-3-drawer-4-front",
+      "shape": "box",
+      "size": [
+        742,
+        196,
+        14
+      ],
+      "center": [
+        830,
+        760,
+        206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "bay-3-drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-1434",
+      "shape": "cylinder",
+      "size": [
+        21,
+        770,
+        21
+      ],
+      "center": [
+        0,
+        1434,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        90
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-1434-bracket-l",
+      "shape": "box",
+      "size": [
+        24,
+        38,
+        36
+      ],
+      "center": [
+        -397,
+        1434,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-1434-bracket-r",
+      "shape": "box",
+      "size": [
+        24,
+        38,
+        36
+      ],
+      "center": [
+        397,
+        1434,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-2399",
+      "shape": "cylinder",
+      "size": [
+        21,
+        770,
+        21
+      ],
+      "center": [
+        0,
+        2399,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        90
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-2399-bracket-l",
+      "shape": "box",
+      "size": [
+        24,
+        38,
+        36
+      ],
+      "center": [
+        -397,
+        2399,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "rail-2399-bracket-r",
+      "shape": "box",
+      "size": [
+        24,
+        38,
+        36
+      ],
+      "center": [
+        397,
+        2399,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "servetto-side-l",
+      "shape": "box",
+      "size": [
+        14,
+        578,
+        21
+      ],
+      "center": [
+        -402,
+        2089,
+        8.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "servetto-side-r",
+      "shape": "box",
+      "size": [
+        14,
+        578,
+        21
+      ],
+      "center": [
+        402,
+        2089,
+        8.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "servetto-pull",
+      "shape": "cylinder",
+      "size": [
+        12,
+        384.5,
+        12
+      ],
+      "center": [
+        0,
+        2196.25,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "servetto-grip",
+      "shape": "cylinder",
+      "size": [
+        23,
+        96,
+        23
+      ],
+      "center": [
+        0,
+        1956,
+        16
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": null,
+      "when": [],
+      "asset": null
+    }
+  ],
+  "inscription": null,
+  "evidence": [
+    {
+      "field": "dimensions.width",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · title, exterior overall and plan",
+      "note": "250 cm overall and plan tag 250/50. Rounded individual leaf labels sum to 251 cm and nominal inside chain sums to 249 cm. The preview holds 2500 mm overall, with leaves grouped over their bays and 3 mm reveals.",
+      "status": "stated"
+    },
+    {
+      "field": "dimensions.height",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · exterior overall and height string",
+      "note": "295 cm = 6 cm plinth + 98 cm fluting + 4 cm pull channel + 179 cm smooth + 8 cm cornice.",
+      "status": "stated"
+    },
+    {
+      "field": "dimensions.depth",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · title and plan 250/50",
+      "note": "50 cm nominal closed cabinet depth.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.facade",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · exterior, plan swing arcs, materials notes and Detail 2",
+      "note": "Six full-height moving leaves, cheeks and routed edges painted; individual gold backplates align in one recessed channel; top and bottom sections are not separate doors.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.interior",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · interior front elevation",
+      "note": "Side bays each show six shelf openings and four internal drawers; center shows overhead shelf, upper lift rail and lower short rail, and two drawers.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.routed-profile",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · Detail 1 and exterior",
+      "note": "Alternating nominal 20 mm land / 10 mm profile; preview relief protrusion 2.6 mm and commercially styled stepped S 213 cornice are approximations. Production protrusion not yet approved. Panel splits use 415/420/415 mm nominal widths per side of pairs rather than the rounded exterior chain.",
+      "status": "estimated"
+    },
+    {
+      "field": "parts.pull-rail",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · interior front and hardware note",
+      "note": "Upper Servetto linkage, lower rail and their mounts are represented by static illustrative hardware; no linkage travel, mechanism geometry, concealed hinge/runner SKU or load capacity verified. Hinged leaves and internal drawers have visual-only motion travel.",
+      "status": "estimated"
+    },
+    {
+      "field": "slots.ivory",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · material swatch and reference image",
+      "note": "Approximate the lacquer and gold swatches as warm ivory #e8ddd1 and satin gold #b68b4c. Linen laminate is illustrative. Sheet leaves final paint and gold selection to the designer.",
+      "status": "estimated"
+    },
+    {
+      "field": "room-staging",
+      "source": "Sheet-נגרות חדר הורים - ארון 01.pdf p.1 · perspective imagery and plan",
+      "note": "Neutral plaster, oak floor, window treatments and textile props are interpretive photo staging. The two cabinets are reviewed separately, since the plan does not dimension the aisle or entire room.",
+      "status": "estimated"
+    },
+    {
+      "field": "review.html",
+      "source": "User sign-off after reviewing both J-04 renders",
+      "note": "User: “approved, export the interactive html”. Approval covers this reviewed visualization, including illustrative finish colors, fluting and staging. It does not approve production dimensions or hardware.",
+      "status": "stated"
+    }
+  ]
+}

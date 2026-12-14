@@ -354,7 +354,11 @@ main {
   position: absolute;
   pointer-events: none;
   top: 17px;
-  left: 18px;
+  inset-inline-start: 18px;
+  max-inline-size: calc(100% - 10rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #515d54;
   font-size: .64rem;
   letter-spacing: .14em;
@@ -553,6 +557,143 @@ main {
   z-index: 5;
 }
 
+.stage-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 11px;
+  border: 1px solid #b7beb3;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--green);
+  font-size: .82rem;
+  font-weight: 600;
+  box-shadow: 0 2px 10px #27372b19;
+  touch-action: manipulation;
+}
+
+.stage-button svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#full-window-toggle {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 12px;
+  z-index: 6;
+}
+
+#view-tools>summary::-webkit-details-marker {
+  display: none;
+}
+
+#view-tools>summary,
+#full-window-toggle[aria-expanded="false"] .collapse,
+#full-window-toggle[aria-expanded="true"] .expand {
+  display: none;
+}
+
+/* Keep the stage and its controls mounted; hide the rest of the page from Tab as well. */
+html.full-window {
+  overflow: hidden;
+  --stage-gutter: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --stage-top: max(12px, env(safe-area-inset-top));
+}
+
+.full-window :is(.mast, #skip-link, .intro, #inspector, .plate-id, .facts, .notes) {
+  display: none;
+}
+
+.full-window .preview {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 7;
+}
+
+.full-window .stage {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.full-window #full-window-toggle {
+  top: var(--stage-top);
+  inset-inline-end: var(--stage-gutter);
+  max-inline-size: calc(56% - var(--stage-gutter) - 4px);
+}
+
+.full-window #view-tools {
+  position: absolute;
+  z-index: 6;
+  top: var(--stage-top);
+  inset-inline-start: var(--stage-gutter);
+  width: min(52rem, 100% - 2 * var(--stage-gutter));
+  pointer-events: none;
+}
+
+.full-window #view-tools>summary {
+  display: inline-flex;
+  max-inline-size: calc(44vw - var(--stage-gutter) - 4px);
+  pointer-events: auto;
+}
+
+#view-tools[open]>summary {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+
+#view-tools[open]>summary svg {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  #view-tools>summary:hover {
+    border-color: var(--green);
+    box-shadow: 0 3px 12px #27372b38;
+  }
+}
+
+.full-window .view-tool-panel {
+  pointer-events: auto;
+  margin-top: 8px;
+  max-height: 48vh;
+  max-height: 48dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px #27372b26;
+}
+
+.full-window .camera-bar {
+  padding: 10px;
+  border: 0;
+}
+
+.full-window .camera-bar [role="separator"] {
+  display: none;
+}
+
+.full-window :is(.nudges, .room-swatches) {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.full-window .camera-bar :is(button, select) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .camera-bar {
   display: flex;
   align-items: center;
@@ -564,6 +705,17 @@ main {
   border-top: 0;
   border-radius: 0 0 12px 12px;
   background: var(--panel);
+}
+
+html.camera-grip,
+html.camera-grip * {
+  cursor: grabbing !important;
+}
+
+.camera-nav-hint {
+  margin: 6px 12px 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .toolbar-group {
@@ -1323,6 +1475,35 @@ input[type=text] {
   margin-top: 14px;
 }
 
+.sun-bar {
+  display: grid;
+  grid-template-columns: auto minmax(3.5rem, 1fr) 5ch;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 12px;
+  border-top: 1px dashed var(--line);
+  background: var(--panel);
+  font-size: .87rem;
+}
+
+.sun-bar label {
+  font-weight: 600;
+}
+
+.sun-bar input {
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+#sun-clock {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
 .room-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1335,6 +1516,66 @@ input[type=text] {
 }
 
 .room-bar[hidden] {
+  display: none;
+}
+
+.hdr-tools {
+  padding: 0 12px;
+  border-top: 1px dashed var(--line);
+  background: var(--panel);
+}
+
+.hdr-tools > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.hdr-panel {
+  display: grid;
+  gap: 8px;
+  padding-block-end: 12px;
+  font-size: .88rem;
+}
+
+.hdr-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hdr-panel a {
+  color: var(--green);
+  width: fit-content;
+}
+
+.hdr-actions,
+.hdr-download-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.hdr-download-form label:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.hdr-download-form input {
+  width: 100%;
+  padding-inline: 10px;
+}
+
+.hdr-panel :is(button, input, select) {
+  min-height: 44px;
+}
+
+.hdr-panel input[aria-invalid="true"] {
+  border-color: var(--amber);
+}
+
+#hdr-status:empty {
   display: none;
 }
 
@@ -2054,7 +2295,7 @@ input[type=text] {
     font-size: 1rem;
   }
 
-  #notice:not(:empty) {
+  html:not(.full-window) #notice:not(:empty) {
     position: static;
     transform: none;
     margin: 16px auto 0;
@@ -2065,6 +2306,10 @@ input[type=text] {
 }
 
 @media (max-width: 370px) {
+  .stage-button {
+    padding-inline: 8px;
+    gap: 4px;
+  }
 
   main,
   .mast {

@@ -3,17 +3,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneModel } from 'three/addons/utils/SkeletonUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createRenderer } from './engine/scene.mjs';
 import { resolveVec } from '../lib/coordinates.mjs';
 import {
   createKinematics,
   makePersonOBB,
-  planConflictFreeWaveTargets,
   planJointClearance,
   planSafeOpenAll,
+  planSequentialOpening,
   stepPhysicsSubstep
 } from '../lib/kinematics.mjs';
 import { STUDIO_PRESETS, LED_TEMPS, ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
@@ -34,6 +31,8 @@ import {
   pickNextPersonAction
 } from './person-ai.mjs';
 import { makeMannequin } from './mannequin.mjs';
+import { STRIDE } from './figure-motion.mjs';
+import { movieJointOpening } from './movie.mjs';
 import { makeFinishes, makePlate, mapBoardUV, mapCylinderUV } from './materials.mjs';
 
 const rad = T.MathUtils.degToRad;
@@ -87,314 +86,19 @@ async function readAsset(name, base64) {
   } catch (error) { throw new Error(`Cannot display ${name}: ${error.message}`, { cause: error }); }
 }
 
-// Architectural photography softbox environment + dark negative-fill flags for crisp metallic & clearcoat contrast.
-function buildStudioEnv(renderer, presetKey) {
-  const p = STUDIO_PRESETS[presetKey] || STUDIO_PRESETS.daylight;
-  const envScene = new T.Scene();
-  const boxGeo = new T.BoxGeometry(1, 1, 1);
-  const disposables = [boxGeo];
-  const addPanel = (color, emissive, intensity, pos, scale, side = T.FrontSide) => {
-    const mat = emissive
-      ? new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(intensity), side })
-      : new T.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, side });
-    disposables.push(mat);
-    const m = new T.Mesh(boxGeo, mat);
-    m.position.set(...pos);
-    m.scale.set(...scale);
-    envScene.add(m);
-    return m;
-  };
-  addPanel(p.envWall, false, 1, [0, 8, 0], [32, 26, 32], T.BackSide);
-  addPanel(p.envFloor, false, 1, [0, -4.8, 0], [31, 0.2, 31]);
-  addPanel(p.envSoftbox, true, 16, [-1.5, 19.5, 2], [11, 0.2, 9]);
-  addPanel(p.envSoftbox, true, 18, [-15.2, 8.5, 8], [0.2, 12, 7]);
-  addPanel(p.envWindow, true, 9, [15.2, 7, 3], [0.2, 10, 9]);
-  addPanel(p.envRim, true, 14, [2.5, 11.5, -15], [10, 4.5, 0.2]);
-  addPanel(0x141615, false, 1, [-15.1, 4, -8], [0.25, 11, 6]);
-  addPanel(0x141615, false, 1, [15.1, 2.5, -9], [0.25, 9, 5.5]);
-
-  const generator = new T.PMREMGenerator(renderer);
-  const tex = generator.fromScene(envScene, 0.035).texture;
-  generator.dispose();
-  for (const d of disposables) d.dispose();
-  return tex;
-}
-
-function buildBackdropTexture(presetKey) {
-  const p = STUDIO_PRESETS[presetKey] || STUDIO_PRESETS.daylight;
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const ctx = c.getContext('2d');
-  const grad = ctx.createRadialGradient(256, 215, 24, 256, 256, 360);
-  grad.addColorStop(0, p.bgInner);
-  grad.addColorStop(1, p.bgOuter);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-  const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace;
-  return tex;
-}
-
-// Multi-part soft contact ambient occlusion under floor-touching furniture parts and shoes.
-function createContactAO() {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  const mesh = new T.Mesh(
-    new T.PlaneGeometry(1, 1),
-    new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
-  );
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.y = -0.025;
-  mesh.renderOrder = 1;
-  const partBox = new T.Box3();
-
-  function update(totalBounds, furnitureBounds, parts, personVisible, personBounds) {
-    if (totalBounds.isEmpty()) { mesh.visible = false; return; }
-    mesh.visible = true;
-    const minX = totalBounds.min.x, maxX = totalBounds.max.x;
-    const minZ = totalBounds.min.z, maxZ = totalBounds.max.z;
-    const spanX = Math.max(200, maxX - minX);
-    const spanZ = Math.max(200, maxZ - minZ);
-    const padX = spanX * 0.28 + 140;
-    const padZ = spanZ * 0.28 + 140;
-    const worldW = spanX + padX * 2;
-    const worldD = spanZ + padZ * 2;
-    const originX = (minX + maxX) * 0.5;
-    const originZ = (minZ + maxZ) * 0.5;
-    mesh.position.set(originX, -0.025, originZ);
-    mesh.scale.set(worldW, worldD, 1);
-
-    const toU = x => ((x - (originX - worldW * 0.5)) / worldW) * size;
-    const toV = z => ((z - (originZ - worldD * 0.5)) / worldD) * size;
-    const toW = dx => (dx / worldW) * size;
-    const toH = dz => (dz / worldD) * size;
-
-    ctx.clearRect(0, 0, size, size);
-    const drawSoftEllipse = (cx, cz, rx, rz, alpha) => {
-      const px = toU(cx), py = toV(cz);
-      const prx = Math.max(3, toW(rx)), prz = Math.max(3, toH(rz));
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.scale(1, prz / prx);
-      const g = ctx.createRadialGradient(0, 0, prx * 0.15, 0, 0, prx);
-      g.addColorStop(0, `rgba(38, 30, 22, ${alpha})`);
-      g.addColorStop(0.55, `rgba(38, 30, 22, ${alpha * 0.45})`);
-      g.addColorStop(1, 'rgba(38, 30, 22, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, prx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    if (!furnitureBounds.isEmpty()) {
-      const fcx = (furnitureBounds.min.x + furnitureBounds.max.x) * 0.5;
-      const fcz = (furnitureBounds.min.z + furnitureBounds.max.z) * 0.5;
-      drawSoftEllipse(fcx, fcz, (furnitureBounds.max.x - furnitureBounds.min.x) * 0.62, (furnitureBounds.max.z - furnitureBounds.min.z) * 0.68, 0.17);
-      for (const p of parts) {
-        if (!p.anchor.visible) continue;
-        partBox.makeEmpty();
-        const [sx, sy, sz] = p.size;
-        for (let i = 0; i < 8; i++) {
-          const v = vector().set(halfSign(i, 1) * sx, halfSign(i, 2) * sy, halfSign(i, 4) * sz).applyMatrix4(p.anchor.matrixWorld);
-          partBox.expandByPoint(v);
-        }
-        if (partBox.min.y < 18) {
-          const pcx = (partBox.min.x + partBox.max.x) * 0.5;
-          const pcz = (partBox.min.z + partBox.max.z) * 0.5;
-          const rx = Math.max(24, (partBox.max.x - partBox.min.x) * 0.78);
-          const rz = Math.max(24, (partBox.max.z - partBox.min.z) * 0.78);
-          drawSoftEllipse(pcx, pcz, rx, rz, 0.26);
-        }
-      }
-    }
-
-    if (personVisible && !personBounds.isEmpty()) {
-      const pcx = (personBounds.min.x + personBounds.max.x) * 0.5;
-      const pcz = (personBounds.min.z + personBounds.max.z) * 0.5;
-      drawSoftEllipse(pcx, pcz, (personBounds.max.x - personBounds.min.x) * 0.58, (personBounds.max.z - personBounds.min.z) * 0.72, 0.24);
-    }
-    texture.needsUpdate = true;
-  }
-
-  return { mesh, update };
-}
-
-function lightStudio(renderer, scene) {
-  const envCache = new Map();
-  const bgCache = new Map();
-  const hemi = new T.HemisphereLight(0xfff9ee, 0xe3d6c4, 0.56);
-  const key = new T.DirectionalLight(0xfff5e4, 2.35);
-  key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  key.shadow.bias = -0.00016;
-  key.shadow.radius = 3.2;
-  const fill = new T.DirectionalLight(0xdce8ff, 0.72);
-  fill.position.set(1, 0.8, -0.55);
-  const rim = new T.DirectionalLight(0xfff1db, 0.55);
-  rim.position.set(-0.6, 0.9, -1.25);
-  scene.add(hemi, key, key.target, fill, rim);
-
-  const floor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: 0.21 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  floor.material.depthWrite = false;
-  const contactAO = createContactAO();
-  scene.add(floor, contactAO.mesh);
-
-  let activePreset = 'daylight';
-  function setPreset(name) {
-    const keyName = STUDIO_PRESETS[name] ? name : 'daylight';
-    activePreset = keyName;
-    const p = STUDIO_PRESETS[keyName];
-    if (!envCache.has(keyName)) envCache.set(keyName, buildStudioEnv(renderer, keyName));
-    if (!bgCache.has(keyName)) bgCache.set(keyName, buildBackdropTexture(keyName));
-    scene.environment = envCache.get(keyName);
-    scene.environmentIntensity = p.envIntensity;
-    scene.background = bgCache.get(keyName);
-    renderer.toneMappingExposure = p.exposure;
-    hemi.color.setHex(p.hemiSky);
-    hemi.groundColor.setHex(p.hemiGround);
-    hemi.intensity = p.hemiIntensity;
-    key.color.setHex(p.keyColor);
-    key.intensity = p.keyIntensity;
-    fill.color.setHex(p.fillColor);
-    fill.intensity = p.fillIntensity;
-    rim.color.setHex(p.rimColor);
-    rim.intensity = p.rimIntensity;
-  }
-  setPreset('daylight');
-
-  return {
-    setPreset,
-    getPresetName: () => activePreset,
-    getLightBoost: () => STUDIO_PRESETS[activePreset]?.lightBoost ?? 1,
-    getBackdropTexture: () => bgCache.get(activePreset),
-    setFloorVisible(visible) {
-      floor.visible = Boolean(visible);
-      contactAO.mesh.visible = Boolean(visible);
-    },
-    updateShadowBounds(bounds, furnitureBounds, parts, personVisible, personBounds) {
-      const r = Math.max(5, bounds.min.distanceTo(bounds.max) * 0.65);
-      const center = bounds.getCenter(key.target.position);
-      key.position.set(center.x - 1.4 * r, center.y + 2.4 * r, center.z + 1.7 * r);
-      Object.assign(key.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: r * 0.4, far: r * 5 });
-      key.shadow.camera.updateProjectionMatrix();
-      key.shadow.normalBias = r * 0.0004;
-      renderer.shadowMap.needsUpdate = true;
-      floor.position.set(center.x, -0.05, center.z);
-      floor.scale.setScalar(r * 40);
-      contactAO.update(bounds, furnitureBounds, parts, personVisible, personBounds);
-    }
-  };
-}
-
 // Architectural room enclosure: procedural tiled oak/travertine/microcement floor,
 // single-sided +Z rear wall (visible from front/studio, never blocks Back view), and non-clipping skirting.
-function createRoomShell() {
+function createRoomShell(finishes) {
   const group = new T.Group();
   group.visible = false;
-
-  const floorTexCache = new Map();
-  function makeFloorTexture(kindId) {
-    if (floorTexCache.has(kindId)) return floorTexCache.get(kindId);
-    const preset = ROOM_FLOOR_PRESETS.find(f => f.id === kindId) || ROOM_FLOOR_PRESETS[0];
-    const size = 512;
-    const cvs = document.createElement('canvas');
-    cvs.width = size;
-    cvs.height = size;
-    const ctx = cvs.getContext('2d');
-    ctx.fillStyle = preset.baseHex;
-    ctx.fillRect(0, 0, size, size);
-
-    let seed = kindId === 'oak' ? 19 : kindId === 'stone' ? 47 : 83;
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-
-    if (kindId === 'oak') {
-      const rows = 8;
-      const ph = size / rows;
-      for (let r = 0; r < rows; r++) {
-        const y = r * ph;
-        const offset = (r % 2) * (size * 0.5);
-        for (let c = 0; c < 2; c++) {
-          const x = (c * size * 0.5 + offset) % size;
-          ctx.fillStyle = preset.grainHex;
-          ctx.globalAlpha = 0.08 + rand() * 0.14;
-          ctx.fillRect(x, y, size * 0.5, ph);
-          ctx.globalAlpha = 0.16 + rand() * 0.14;
-          for (let g = 0; g < 14; g++) {
-            const gy = y + 3 + rand() * (ph - 6);
-            ctx.fillRect(x, gy, size * 0.5, 1.2);
-          }
-        }
-        ctx.globalAlpha = 0.36;
-        ctx.fillStyle = preset.lineHex;
-        ctx.fillRect(0, y, size, 1.6);
-        ctx.fillRect((offset + size * 0.5) % size, y, 1.6, ph);
-      }
-      ctx.globalAlpha = 1;
-    } else if (kindId === 'stone') {
-      const tiles = 4;
-      const step = size / tiles;
-      for (let r = 0; r < tiles; r++) {
-        for (let c = 0; c < tiles; c++) {
-          ctx.fillStyle = preset.grainHex;
-          ctx.globalAlpha = 0.06 + rand() * 0.12;
-          ctx.fillRect(c * step, r * step, step, step);
-        }
-      }
-      for (let i = 0; i < 650; i++) {
-        ctx.fillStyle = i % 2 ? preset.grainHex : preset.lineHex;
-        ctx.globalAlpha = 0.08;
-        ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 14, 1 + rand() * 2);
-      }
-      ctx.globalAlpha = 0.28;
-      ctx.fillStyle = preset.lineHex;
-      for (let i = 0; i < tiles; i++) {
-        ctx.fillRect(0, i * step, size, 1.5);
-        ctx.fillRect(i * step, 0, 1.5, size);
-      }
-      ctx.globalAlpha = 1;
-    } else {
-      for (let i = 0; i < 900; i++) {
-        ctx.fillStyle = i % 2 ? preset.grainHex : preset.lineHex;
-        ctx.globalAlpha = 0.05 + rand() * 0.06;
-        ctx.beginPath();
-        ctx.arc(rand() * size, rand() * size, 6 + rand() * 28, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 0.18;
-      ctx.fillStyle = preset.lineHex;
-      ctx.fillRect(0, size * 0.5, size, 1);
-      ctx.fillRect(size * 0.5, 0, 1, size);
-      ctx.globalAlpha = 1;
-    }
-
-    const tex = new T.CanvasTexture(cvs);
-    tex.colorSpace = T.SRGBColorSpace;
-    tex.wrapS = T.RepeatWrapping;
-    tex.wrapT = T.RepeatWrapping;
-    tex.anisotropy = 4;
-    floorTexCache.set(kindId, tex);
-    return tex;
-  }
-
   let wallColor = ROOM_WALL_PRESETS[0].hex;
-  let floorKind = ROOM_FLOOR_PRESETS[0].id;
-  let currentTex = makeFloorTexture(floorKind);
-
-  const floorMat = new T.MeshStandardMaterial({
-    map: currentTex,
-    roughness: 0.72,
-    metalness: 0.03
-  });
+  const floorMat = new T.MeshStandardMaterial({ metalness: 0.03 });
+  function setFloor(preset) {
+    floorMat.color.set(preset.baseHex);
+    floorMat.userData.roomFloor = preset.id;
+    finishes.applySurface(floorMat, preset.surface);
+  }
+  setFloor(ROOM_FLOOR_PRESETS[0]);
   const wallMat = new T.MeshStandardMaterial({
     color: wallColor,
     roughness: 0.94,
@@ -422,13 +126,6 @@ function createRoomShell() {
 
   group.add(floorMesh, wallMesh, leftSkirt, rightSkirt);
 
-  let roomW = 9000;
-  let roomD = 7000;
-  function applyTileRepeat() {
-    currentTex.repeat.set(Math.max(1, roomW / 900), Math.max(1, roomD / 900));
-    currentTex.needsUpdate = true;
-  }
-
   function fit(furnitureBounds, personBounds, personVisible) {
     const empty = furnitureBounds.isEmpty();
     const minX = empty ? -600 : furnitureBounds.min.x;
@@ -446,8 +143,8 @@ function createRoomShell() {
     const cx = (sceneMinX + sceneMaxX) * 0.5;
     const spanX = Math.max(1200, sceneMaxX - sceneMinX);
     const spanZ = Math.max(800, maxZ - minZ);
-    roomW = Math.max(9000, spanX * 4);
-    roomD = Math.max(7000, spanZ * 6);
+    const roomW = Math.max(9000, spanX * 4);
+    const roomD = Math.max(7000, spanZ * 6);
     const wallH = Math.max(3600, maxY * 2.1);
     const wallZ = minZ - 4;
 
@@ -455,7 +152,6 @@ function createRoomShell() {
     floorMesh.scale.set(roomW, roomD, 1);
     wallMesh.position.set(cx, wallH * 0.5 - 0.5, wallZ);
     wallMesh.scale.set(roomW, wallH, 1);
-    applyTileRepeat();
 
     const roomLeft = cx - roomW * 0.5;
     const roomRight = cx + roomW * 0.5;
@@ -492,13 +188,8 @@ function createRoomShell() {
       wallMat.color.set(wallColor);
       skirtMat.color.set(wallColor).multiplyScalar(0.92);
     }
-    if (nextFloor && ROOM_FLOOR_PRESETS.some(f => f.id === nextFloor)) {
-      floorKind = nextFloor;
-      currentTex = makeFloorTexture(floorKind);
-      floorMat.map = currentTex;
-      floorMat.needsUpdate = true;
-      applyTileRepeat();
-    }
+    const preset = ROOM_FLOOR_PRESETS.find(f => f.id === nextFloor);
+    if (preset) setFloor(preset);
   }
 
   function setVisible(visible) {
@@ -514,7 +205,7 @@ const DEFAULT_LOCALE = {
   axes: ['W', 'H', 'D'],
   mmUnit: 'mm',
   term: x => x,
-  formatCanvasLabel: name => `Interactive 3D view of ${name}. Click doors, drawers, switches, or parts to interact, or pinch/scroll with two fingers to zoom.`,
+  formatCanvasLabel: name => `Interactive 3D view of ${name}. Shift-click furniture or the floor to move the camera. Click parts to interact, or pinch/scroll with two fingers to zoom.`,
   formatHotspot: (kind, label, val) => kind === 'joint'
     ? `${label}: ${val > 0.02 ? `Open (${Math.round(val * 100)}%), click to close` : 'Closed, click to open'}`
     : `${label}: ${val >= 0.5 ? 'On, click to turn off' : 'Off, click to turn on'}`
@@ -679,15 +370,8 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   for (const part of spec.parts) if (part.shape === 'glb' && !models.has(part.asset)) {
     models.set(part.asset, await readAsset(part.asset, assets[part.asset]));
   }
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
-  renderer.outputColorSpace = T.SRGBColorSpace;
-  renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = 1.04;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  const canvas = renderer.domElement;
+  const renderer = await createRenderer(schedule);
+  const { canvas } = renderer;
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', locale.formatCanvasLabel(locale.term(spec.name)));
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;cursor:grab';
@@ -695,10 +379,14 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const scene = new T.Scene();
-  const lighting = lightStudio(renderer, scene);
-  const room = createRoomShell();
-  scene.add(room.group);
+  let lighting = STUDIO_PRESETS.daylight;
+  renderer.setLighting(lighting);
   const finishes = makeFinishes(spec, renderer);
+  const room = createRoomShell(finishes);
+  const studioFloor = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial());
+  studioFloor.rotation.x = -Math.PI / 2;
+  studioFloor.receiveShadow = true;
+  scene.add(studioFloor, room.group);
   const kinematics = createKinematics(spec);
 
   const perspCam = new T.PerspectiveCamera(28, 1, 10, 50000);
@@ -712,37 +400,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   let accessibilityEnabled = false;
   let ledTempId = '3500';
   let backdropMode = 'studio';
-  let composer = null, renderPass = null, gtaoPass = null, outputPass = null;
-  const aoClipBox = new T.Box3();
-  try {
-    composer = new EffectComposer(renderer);
-    composer.setPixelRatio(renderer.getPixelRatio());
-    renderPass = new RenderPass(scene, activeCam);
-    gtaoPass = new GTAOPass(scene, activeCam, 512, 512);
-    gtaoPass.output = GTAOPass.OUTPUT.Default;
-    gtaoPass.blendIntensity = 0.62;
-    gtaoPass.updateGtaoMaterial({
-      radius: 28,
-      distanceExponent: 1.5,
-      thickness: 0.7,
-      scale: 1,
-      samples: 12
-    });
-    gtaoPass.updatePdMaterial({
-      lumaPhi: 10,
-      depthPhi: 2,
-      normalPhi: 3,
-      radius: 4,
-      rings: 2,
-      samples: 8
-    });
-    outputPass = new OutputPass();
-    composer.addPass(renderPass);
-    composer.addPass(gtaoPass);
-    composer.addPass(outputPass);
-  } catch {
-    composer = null;
-  }
 
   const orbit = new OrbitControls(activeCam, canvas);
   orbit.enablePan = false;
@@ -756,7 +413,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   orbit.zoomSpeed = 0.85;
   orbit.touches = { ONE: T.TOUCH.ROTATE, TWO: T.TOUCH.DOLLY_ROTATE };
 
-  const furnitureRoot = new T.Group(), person = makeMannequin();
+  const furnitureRoot = new T.Group(), person = makeMannequin(finishes);
   scene.add(furnitureRoot, person.root);
 
   const joints = new Map(spec.joints.map(def => {
@@ -848,10 +505,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     return part;
   });
 
-  person.root.traverse(obj => {
-    if (obj.isMesh) interactiveMeshes.push(obj);
-  });
-
   const switches = new Map((spec.switches ?? []).map(def => {
     const joint = joints.get(def.joint) ?? null;
     const actuatorParts = def.parts.map(id => partMap.get(id)).filter(Boolean);
@@ -859,13 +512,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     let light = null;
     if (def.light) {
       light = new T.PointLight(def.light.color, 0, def.light.distance, 1.5);
-      light.castShadow = false;
-      light.shadow.mapSize.set(512, 512);
-      light.shadow.camera.near = 8;
-      light.shadow.camera.far = Math.max(200, def.light.distance);
-      light.shadow.bias = -0.0006;
-      light.shadow.normalBias = 2.0;
-      light.shadow.radius = 2.5;
       (joint ? joint.group : furnitureRoot).add(light);
       for (const ep of emissiveParts) {
         ep.noShadowCast = true;
@@ -937,6 +583,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   let zoomFactorPending = 1;
   let movieRecState = null;
   let movieModeActive = false;
+  let movieDoorPlan = null;
   let povHiddenPerson = false;
   let savedPerspNear = null;
 
@@ -971,21 +618,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
   function applySwitchState(sw, p) {
     const anyVisible = sw.actuatorParts.some(part => part.anchor.visible) || sw.emissiveParts.some(part => part.anchor.visible);
-    const boost = lighting.getLightBoost();
+    const boost = lighting.lightBoost;
     const kelvinPreset = LED_TEMPS[ledTempId] || LED_TEMPS['3500'];
     if (sw.light) {
       sw.light.color.set(kelvinPreset.color);
       sw.light.intensity = anyVisible ? sw.def.light.intensity * Math.pow(200, 1.5) * boost * p : 0;
-      const shouldCast = Boolean(anyVisible && p > 0.005);
-      let activeCasters = 0;
-      for (const other of switches.values()) {
-        if (other !== sw && other.light?.castShadow) activeCasters++;
-      }
-      const nextCast = shouldCast && (sw.light.castShadow || activeCasters < 4);
-      if (sw.light.castShadow !== nextCast) {
-        sw.light.castShadow = nextCast;
-        renderer.shadowMap.needsUpdate = true;
-      }
     }
     const glowColor = sw.def.light ? new T.Color(kelvinPreset.emissive) : null;
     const emissiveMult = 3.2 * (1 + (boost - 1) * 0.45);
@@ -1151,21 +788,18 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     }
   }
 
-  function updateAoClipBox() {
-    if (!gtaoPass) return;
-    if (liveFurnitureBounds.isEmpty()) {
-      gtaoPass.setSceneClipBox(null);
-      return;
-    }
-    aoClipBox.copy(liveFurnitureBounds);
-    if (person.root.visible && !personBounds.isEmpty()) aoClipBox.union(personBounds);
-    aoClipBox.min.x -= 80;
-    aoClipBox.max.x += 80;
-    aoClipBox.min.z -= 80;
-    aoClipBox.max.z += 80;
-    aoClipBox.max.y += 80;
-    aoClipBox.min.y = backdropMode === 'room' ? -4 : 0.5;
-    gtaoPass.setSceneClipBox(aoClipBox);
+  function drawScene(transparent = false) {
+    renderer.render(scene, activeCam, shadowBounds, aoEnabled && !xrayEnabled && !accessibilityEnabled, transparent);
+  }
+
+  function resizePreview() {
+    renderer.resize(width, height, Math.min(window.devicePixelRatio || 1, 2));
+  }
+
+  function updateFloor() {
+    shadowBounds.getCenter(studioFloor.position);
+    studioFloor.position.y = -0.05;
+    studioFloor.scale.setScalar(Math.max(200, shadowBounds.min.distanceTo(shadowBounds.max) * 40));
   }
 
   function syncPartEmissive(part, now = performance.now()) {
@@ -1209,48 +843,39 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     shadowBounds.copy(liveFurnitureBounds);
     if (shadowBounds.isEmpty() || showGuides) for (const v of guides.endpoints) shadowBounds.expandByPoint(v);
     if (person.root.visible && !personBounds.isEmpty()) shadowBounds.union(personBounds);
-    lighting.updateShadowBounds(shadowBounds, liveFurnitureBounds, parts, person.root.visible, personBounds);
-    updateAoClipBox();
+    updateFloor();
   }
 
-  function computeProjectionMetrics(useBounds) {
+  function computeProjectionMetrics() {
     activeCam.updateMatrixWorld();
     right.setFromMatrixColumn(activeCam.matrixWorld, 0);
     up.setFromMatrixColumn(activeCam.matrixWorld, 1);
     forward.setFromMatrixColumn(activeCam.matrixWorld, 2);
-    let hx = 1, hy = 1, hz = 1;
-    const measurePt = p => {
-      delta.subVectors(p, orbit.target);
-      hx = Math.max(hx, Math.abs(delta.dot(right)));
-      hy = Math.max(hy, Math.abs(delta.dot(up)));
-      hz = Math.max(hz, Math.abs(delta.dot(forward)));
-    };
-    if (useBounds === 'static') {
-      for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) {
-        const v = vector().set(
-          i & 1 ? staticBounds.max.x : staticBounds.min.x,
-          i & 2 ? staticBounds.max.y : staticBounds.min.y,
-          i & 4 ? staticBounds.max.z : staticBounds.min.z
-        );
-        measurePt(v);
-      }
-    } else {
-      for (const p of parts) if (p.anchor.visible) for (const v of p.points) measurePt(v);
-      if (person.root.visible) for (const v of personCorners) measurePt(v);
-      if (plate?.mesh.visible) for (const v of platePoints) measurePt(v);
-      if (showGuides || liveFurnitureBounds.isEmpty()) for (const v of guides.endpoints) measurePt(v);
-    }
     const mx = showGuides ? Math.min(width * 0.17, 85) : Math.min(width * 0.085, 65);
     const my = showGuides ? Math.min(height * 0.16, 62) : Math.min(height * 0.13, 62);
-    const reqHalfH = Math.max(hy / (1 - 2 * my / height), hx * height / Math.max(1, width - 2 * mx));
-    return { reqHalfH, hz };
+    const sx = height / Math.max(1, width - 2 * mx), sy = height / Math.max(1, height - 2 * my);
+    const focal = 1 / Math.tan(rad(perspCam.fov * 0.5));
+    let reqHalfH = 1, distance = 1;
+    // Frame live corners about the neutral pivot. A swinging door projects much
+    // larger than the closed case when its near edge approaches the camera.
+    const measurePt = p => {
+      delta.subVectors(p, focus);
+      const span = Math.max(Math.abs(delta.dot(right)) * sx, Math.abs(delta.dot(up)) * sy);
+      reqHalfH = Math.max(reqHalfH, span);
+      distance = Math.max(distance, delta.dot(forward) + Math.max(perspCam.near, span * focal));
+    };
+    for (const p of parts) if (p.anchor.visible) for (const v of p.points) measurePt(v);
+    if (person.root.visible) for (const v of personCorners) measurePt(v);
+    if (plate?.mesh.visible) for (const v of platePoints) measurePt(v);
+    if (showGuides || liveFurnitureBounds.isEmpty()) for (const v of guides.endpoints) measurePt(v);
+    return { reqHalfH, distance };
   }
 
   function fitProjection() {
     if (!width || !height) return;
     const aspect = width / height;
     if (projectionMode === 'orthographic') {
-      const { reqHalfH } = computeProjectionMetrics('live');
+      const { reqHalfH } = computeProjectionMetrics();
       orthoCam.top = reqHalfH;
       orthoCam.bottom = -reqHalfH;
       orthoCam.right = reqHalfH * aspect;
@@ -1360,11 +985,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     walkBlend: 0,
     sitBlend: 0,
     seatHeightNorm: 0,
+    posture: null,
     reachBlend: 0,
     reachProgress: 0,
     reachSide: 1,
-    reachHeightNorm: 0.55,
-    reachYaw: 0,
+    reachTarget: vector(),
     headYaw: 0,
     headPitch: 0,
     idleTime: 0,
@@ -1467,9 +1092,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     jointAutoCloseTimers.delete(jointId);
   }
 
-  function buildPersonCandidates() {
-    const allBoxes = collectWorldPartBoxes();
-    const staticBoxes = allBoxes.filter(b => !b.jointId);
+  function buildFurnitureInteractions(allBoxes, staticBoxes) {
     const movingBoxes = allBoxes.filter(b => b.jointId);
     const byJoint = new Map();
     for (const b of movingBoxes) {
@@ -1507,9 +1130,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     }
 
     for (const sw of switches.values()) {
-      const tBoxes = [...sw.actuatorParts, ...sw.emissiveParts]
-        .map(p => byPartId.get(p.def.id))
-        .filter(Boolean);
+      const tBoxes = switchTargets(sw, byPartId);
       if (!tBoxes.length) continue;
       const goal = sw.target >= 0.5 ? 0 : 1;
       const target = computeInteractionTarget({
@@ -1537,8 +1158,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           faceYaw: seat.faceYaw,
           tx: seat.seatX,
           ty: seat.seatY,
-          tz: seat.seatZ,
-          reachY: seat.seatY
+          tz: seat.seatZ
         });
       } else {
         candidates.push({
@@ -1551,12 +1171,18 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           faceYaw: seat.faceYaw,
           tx: seat.seatX,
           ty: seat.seatY,
-          tz: seat.seatZ,
-          reachY: seat.seatY
+          tz: seat.seatZ
         });
       }
     }
 
+    return candidates;
+  }
+
+  function buildPersonCandidates() {
+    const allBoxes = collectWorldPartBoxes();
+    const staticBoxes = allBoxes.filter(b => !b.jointId);
+    const candidates = movieModeActive ? [] : buildFurnitureInteractions(allBoxes, staticBoxes);
     if (!candidates.length && !staticFurnitureBounds.isEmpty()) {
       const b = staticFurnitureBounds;
       const fx = (b.min.x + b.max.x) * 0.5;
@@ -1576,8 +1202,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           tz: fz,
           standX: sx,
           standZ: sz,
-          faceYaw: Math.atan2(fx - sx, fz - sz),
-          reachY: fy
+          faceYaw: Math.atan2(fx - sx, fz - sz)
         });
       }
     }
@@ -1585,23 +1210,16 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     return { candidates, staticBoxes, allBoxes };
   }
 
-  function currentMotionPayload() {
-    return {
-      walkPhase: personActor.walkPhase,
-      walkBlend: personActor.walkBlend,
-      sitBlend: personActor.sitBlend,
-      seatHeightNorm: personActor.seatHeightNorm,
-      reachBlend: personActor.reachBlend,
-      reachProgress: personActor.reachProgress,
-      reachSide: personActor.reachSide,
-      reachHeightNorm: personActor.reachHeightNorm,
-      reachYaw: personActor.reachYaw,
-      headYaw: personActor.headYaw,
-      headPitch: personActor.headPitch,
-      idleTime: personActor.idleTime,
-      turn: personActor.turn,
-      inspect: personActor.inspect
-    };
+  function switchTargets(sw, boxes) {
+    const active = sw.actuatorParts.map(p => boxes.get(p.def.id)).filter(Boolean);
+    return active.length ? active : sw.emissiveParts.map(p => boxes.get(p.def.id)).filter(Boolean);
+  }
+
+  function advanceStride(dx, dz) {
+    const travel = Math.hypot(dx, dz) / (person.root.scale.z * STRIDE);
+    const backward = dx * Math.sin(personActor.yaw) + dz * Math.cos(personActor.yaw) < 0;
+    const cycle = personActor.walkPhase / (2 * Math.PI) + (backward ? -travel : travel);
+    personActor.walkPhase = (cycle - Math.floor(cycle)) * 2 * Math.PI;
   }
 
   function syncPersonBoundsFromRoot() {
@@ -1617,15 +1235,28 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     }
     shadowBounds.copy(liveFurnitureBounds);
     if (!personBounds.isEmpty()) shadowBounds.union(personBounds);
-    lighting.updateShadowBounds(shadowBounds, liveFurnitureBounds, parts, person.root.visible, personBounds);
-    updateAoClipBox();
+    updateFloor();
     updateKinematicsPersonObstacle();
+  }
+
+  function finishStanding() {
+    const seat = personActor.seatedSeat;
+    personActor.sitBlend = 0;
+    personActor.seatHeightNorm = 0;
+    personActor.seatedSeat = null;
+    // The inspector handles pose events without repainting the scene.
+    personGeometry.pose = 'standing';
+    callbacks.onPersonAutoAction?.({
+      phase: 'action', actionType: 'stand', id: seat?.id, label: seat?.label
+    });
   }
 
   function stepPersonActor(dt) {
     const activeDriver = personActor.running || personActor.directed;
-    const needsSettle = personActor.walkBlend > 0.002 || personActor.reachBlend > 0.002;
-    if (!activeDriver && !needsSettle) return false;
+    const posture = personActor.posture;
+    const needsSettle = personActor.walkBlend > 0 || personActor.reachBlend > 0 ||
+      Math.abs(personActor.headYaw) + Math.abs(personActor.headPitch) > .001;
+    if (!activeDriver && !needsSettle && !posture) return false;
     if (!person.root.visible) {
       if (activeDriver) {
         personActor.directed = false;
@@ -1638,14 +1269,22 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     personActor.idleTime += dt;
     const h = Math.max(800, personGeometry?.height || 1700);
 
+    if (!activeDriver || !personActor.currentAction) {
+      personActor.headYaw *= Math.exp(-dt * 7);
+      personActor.headPitch *= Math.exp(-dt * 7);
+    }
     if (!activeDriver) {
-      personActor.walkBlend = Math.max(0, personActor.walkBlend - dt * 6);
-      personActor.reachBlend = Math.max(0, personActor.reachBlend - dt * 6);
-      personActor.headYaw *= Math.max(0, 1 - dt * 6);
-      personActor.headPitch *= Math.max(0, 1 - dt * 6);
-      person.setMotion?.(currentMotionPayload());
+      if (posture) {
+        posture.time += dt;
+        const t = T.MathUtils.smoothstep(posture.time, 0, .78);
+        personActor.sitBlend = T.MathUtils.lerp(posture.from, posture.to, t);
+        if (t === 1) personActor.posture = null;
+      }
+      personActor.walkBlend = Math.max(0, personActor.walkBlend - dt * 5);
+      personActor.reachBlend = Math.max(0, personActor.reachBlend - dt * 4);
+      person.setMotion(personActor);
       syncPersonBoundsFromRoot();
-      return personActor.walkBlend > 0.002 || personActor.reachBlend > 0.002;
+      return true;
     }
 
     const enterWaiting = () => {
@@ -1768,15 +1407,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         personActor.posZ = seat.seatZ + (seat.approachZ - seat.seatZ) * smooth;
         personActor.hasMoved = true;
         if (personActor.phaseTime >= dur) {
-          personActor.sitBlend = 0;
-          personActor.seatHeightNorm = 0;
-          personActor.seatedSeat = null;
-          callbacks.onPersonAutoAction?.({
-            phase: 'action',
-            actionType: 'stand',
-            id: seat.id,
-            label: seat.label
-          });
+          finishStanding();
           if (personActor.currentAction?.kind === 'stand') {
             enterWaiting();
           } else {
@@ -1795,6 +1426,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           }
         }
       }
+    } else if ((personActor.phase === 'walking' || personActor.phase === 'turning') &&
+               (personActor.sitBlend > 0 || personGeometry.pose === 'seated')) {
+      // A manually seated figure rises in place, keeping its planned route.
+      personActor.sitBlend = Math.max(0, personActor.sitBlend - dt / .75);
+      if (personActor.sitBlend === 0) finishStanding();
     } else if (personActor.phase === 'walking') {
       const wp = personActor.path[personActor.pathIdx];
       if (!wp) {
@@ -1812,13 +1448,17 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
             personActor.phaseTime = 0;
           }
         } else {
-          const speed = Math.min(h * .70, Math.max(180, 180 + personActor.walkBlend * h * .62),
-            lastWaypoint ? 200 + dist * 3.8 : Infinity);
-          const step = Math.min(dist, speed * dt);
+          const heading = Math.atan2(dx, dz);
+          personActor.yaw = lerpAngle(personActor.yaw, heading, 1 - Math.exp(-dt * 8));
+          const alignment = Math.max(0, Math.cos(heading - personActor.yaw));
+          const speed = Math.min(h * .70, 165 + personActor.walkBlend * h * .62,
+            lastWaypoint ? 140 + dist * 3.8 : Infinity);
+          const step = Math.min(dist, speed * dt * alignment);
           const nextX = personActor.posX + (dx / dist) * step;
           const nextZ = personActor.posZ + (dz / dist) * step;
           const liveBoxes = collectWorldPartBoxes();
           const clamped = clampPersonOutsideObstacles(nextX, nextZ, liveBoxes, 165);
+          advanceStride(clamped.x - personActor.posX, clamped.z - personActor.posZ);
           personActor.posX = clamped.x;
           personActor.posZ = clamped.z;
           personActor.hasMoved = true;
@@ -1835,14 +1475,14 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
               personActor.pathIdx = 0;
             }
           }
-          const heading = Math.atan2(dx, dz);
-          personActor.yaw = lerpAngle(personActor.yaw, heading, Math.min(1, dt * 8));
-          personActor.walkPhase = (personActor.walkPhase + step / (h * person.walkTravel) * Math.PI * 2) % (Math.PI * 2);
-          personActor.walkBlend = Math.min(1, personActor.walkBlend + dt * 4);
-          if (personActor.currentAction) {
-            const aimYaw = Math.atan2(personActor.currentAction.tx - personActor.posX, personActor.currentAction.tz - personActor.posZ);
-            personActor.headYaw = clamp(wrapAngle(aimYaw - personActor.yaw), -0.55, 0.55);
-            personActor.headPitch = clamp((personActor.currentAction.ty - h * 0.85) / 1500, -0.3, 0.25);
+          const stride = alignment * (lastWaypoint ? clamp(dist / (h * .19), .18, 1) : 1);
+          personActor.walkBlend += clamp(stride - personActor.walkBlend, -dt * 4, dt * 4);
+          const act = personActor.currentAction;
+          if (act) {
+            const aimYaw = Math.atan2(act.tx - personActor.posX, act.tz - personActor.posZ);
+            const gaze = clamp(wrapAngle(aimYaw - personActor.yaw), -.55, .55);
+            personActor.headYaw = T.MathUtils.damp(personActor.headYaw, gaze, 7, dt);
+            personActor.headPitch = T.MathUtils.damp(personActor.headPitch, clamp((h * .88 - act.ty) / 1600, -.3, .32), 6, dt);
           }
         }
       }
@@ -1852,26 +1492,30 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       if (!act) {
         enterWaiting();
       } else {
-        const targetYaw = Math.atan2(act.tx - personActor.posX, act.tz - personActor.posZ);
-        const turn = personActor.turn ??= {
-          start: personActor.yaw, angle: wrapAngle(targetYaw - personActor.yaw), progress: 0
-        };
+        const aim = Math.atan2(act.tx - personActor.posX, act.tz - personActor.posZ);
+        const reaching = act.kind === 'joint' || act.kind === 'switch';
+        if (!personActor.turn) {
+          // Choose the nearer hand before turning. Leave the handle slightly
+          // off centre instead of aiming it at the middle of the chest.
+          personActor.reachSide = wrapAngle(aim - personActor.yaw) >= 0 ? 1 : -1;
+          const facing = act.kind === 'sit' ? act.faceYaw : aim - (reaching ? .21 * personActor.reachSide : 0);
+          personActor.turn = { start: personActor.yaw, angle: wrapAngle(facing - personActor.yaw), progress: 0 };
+        }
+        const turn = personActor.turn;
         const duration = Math.min(1.6, .32 + Math.abs(turn.angle) * .48);
         personActor.phaseTime += dt;
         turn.progress = Math.min(1, personActor.phaseTime / duration);
-        personActor.yaw = turn.start + turn.angle * person.turnProgress(turn.angle, turn.progress);
+        turn.yawProgress = T.MathUtils.smoothstep(turn.progress, 0, 1);
+        personActor.yaw = turn.start + turn.angle * turn.yawProgress;
         personActor.headYaw *= Math.exp(-dt * 8);
-        personActor.headPitch = clamp((act.ty - h * 0.85) / 1400, -0.35, 0.3);
+        personActor.headPitch = T.MathUtils.damp(personActor.headPitch, clamp((h * .88 - act.ty) / 1400, -.35, .35), 7, dt);
         if (turn.progress === 1) {
-          personActor.yaw = targetYaw;
           personActor.headYaw = 0;
           personActor.turn = null;
           personActor.phase = 'acting';
           personActor.phaseTime = 0;
           personActor.actionFired = false;
-          const lx = (act.tx - personActor.posX) * Math.cos(personActor.yaw) - (act.tz - personActor.posZ) * Math.sin(personActor.yaw);
-          personActor.reachSide = lx >= 0 ? 1 : -1;
-          personActor.reachHeightNorm = (act.reachY ?? h * 0.55) / h;
+          if (reaching) personActor.reachTarget.set(act.tx, act.ty, act.tz);
         }
       }
     } else if (personActor.phase === 'acting') {
@@ -1895,6 +1539,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           if (personActor.phaseTime >= 0.45 && !personActor.actionFired) {
             personActor.actionFired = true;
             personActor.seatedSeat = seat;
+            personGeometry.pose = 'seated';
             callbacks.onPersonAutoAction?.({
               phase: 'action',
               actionType: 'sit',
@@ -1927,10 +1572,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
             const safe = clampPersonOutsideObstacles(rawX, rawZ, staticBoxes, 165);
             personActor.posX = safe.x;
             personActor.posZ = safe.z;
-            const movedStep = Math.hypot(personActor.posX - prevX, personActor.posZ - prevZ);
-            if (movedStep > 0.2) {
-              personActor.walkPhase = (personActor.walkPhase + movedStep / (h * person.walkTravel) * Math.PI * 2) % (Math.PI * 2);
-            }
+            advanceStride(personActor.posX - prevX, personActor.posZ - prevZ);
             const stepBlend = stepU > 0 && stepU < 1 ? Math.sin(stepU * Math.PI) * 0.45 : 0;
             personActor.walkBlend = stepBlend;
             personActor.hasMoved = true;
@@ -1961,14 +1603,13 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           }
 
           // Live hand & gaze tracking of the moving door handle
-          const liveHandle = getLiveJointHandlePos(act.id) || { x: act.tx, y: act.ty, z: act.tz };
-          const aimYaw = Math.atan2(liveHandle.x - personActor.posX, liveHandle.z - personActor.posZ);
-          personActor.yaw = lerpAngle(personActor.yaw, aimYaw, Math.min(1, dt * 4.5));
-          const yawErr = wrapAngle(aimYaw - personActor.yaw);
-          personActor.reachYaw = clamp(yawErr * 0.85, -0.5, 0.5);
-          personActor.reachHeightNorm = clamp(liveHandle.y / h, 0.22, 0.90);
-          personActor.headYaw = clamp(yawErr * 0.6, -0.45, 0.45);
-          personActor.headPitch = clamp((liveHandle.y - h * 0.85) / 1400, -0.35, 0.3);
+          const liveHandle = getLiveJointHandlePos(act.id);
+          const target = personActor.reachTarget;
+          if (liveHandle) target.copy(liveHandle);
+          const aimYaw = Math.atan2(target.x - personActor.posX, target.z - personActor.posZ);
+          personActor.yaw = lerpAngle(personActor.yaw, aimYaw - .21 * personActor.reachSide, 1 - Math.exp(-dt * 5));
+          personActor.headYaw = clamp(wrapAngle(aimYaw - personActor.yaw) * .74, -.48, .48);
+          personActor.headPitch = clamp((h * .88 - target.y) / 1400, -.35, .42);
 
           if (personActor.phaseTime >= dur) {
             if (targetJoint) {
@@ -1977,7 +1618,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
               else clearJointAutoClose(act.id);
             }
             personActor.reachBlend = 0;
-            personActor.reachYaw = 0;
             personActor.walkBlend = 0;
             personActor.headYaw = 0;
             enterWaiting();
@@ -2000,7 +1640,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           }
           if (personActor.phaseTime >= dur) {
             personActor.reachBlend = 0;
-            personActor.reachYaw = 0;
             enterWaiting();
           }
         } else if (act.kind === 'walk') {
@@ -2035,7 +1674,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
     person.root.position.set(personActor.posX, 0, personActor.posZ);
     person.root.rotation.y = personActor.yaw;
-    person.setMotion?.(currentMotionPayload());
+    person.setMotion(personActor);
     syncPersonBoundsFromRoot();
     return true;
   }
@@ -2043,6 +1682,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   function setPersonAutoRun(run, { waitFirst = false } = {}) {
     const next = Boolean(run);
     if (next) {
+      personActor.posture = null;
       personActor.posX = person.root.position.x;
       personActor.posZ = person.root.position.z;
       personActor.yaw = person.root.rotation.y;
@@ -2093,8 +1733,10 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     personActor.walkBlend = 0;
     personActor.reachBlend = 0;
     personActor.sitBlend = personGeometry?.pose === 'seated' ? 1 : 0;
+    personActor.posture = null;
+    personActor.headYaw = personActor.headPitch = 0;
     personActor.seatHeightNorm = 0;
-    person.setMotion?.(null);
+    person.setMotion({ sitBlend: personActor.sitBlend });
     if (personGeometry) updateLayout(personGeometry);
     schedule();
   }
@@ -2105,9 +1747,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       personActor.posX = person.root.position.x;
       personActor.posZ = person.root.position.z;
       personActor.yaw = person.root.rotation.y;
-    }
-    if (personGeometry?.pose === 'seated' && personActor.sitBlend < 0.5) {
-      personActor.sitBlend = 1;
     }
 
     const allBoxes = collectWorldPartBoxes();
@@ -2191,7 +1830,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     } else if (cmd.kind === 'switch') {
       const sw = switches.get(cmd.id);
       if (!sw) return false;
-      const tBoxes = [...sw.actuatorParts, ...sw.emissiveParts].map(p => byPartId.get(p.def.id)).filter(Boolean);
+      const tBoxes = switchTargets(sw, byPartId);
       if (!tBoxes.length) return false;
       const goal = cmd.goal !== undefined ? cmd.goal : (sw.target >= 0.5 ? 0 : 1);
       const target = computeInteractionTarget({
@@ -2219,8 +1858,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         faceYaw: seat.faceYaw,
         tx: seat.seatX,
         ty: seat.seatY,
-        tz: seat.seatZ,
-        reachY: seat.seatY
+        tz: seat.seatZ
       });
     } else if (cmd.kind === 'stand') {
       if (!personActor.seatedSeat) return false;
@@ -2234,8 +1872,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         faceYaw: personActor.seatedSeat.faceYaw,
         tx: personActor.seatedSeat.seatX,
         ty: personActor.seatedSeat.seatY,
-        tz: personActor.seatedSeat.seatZ,
-        reachY: personActor.seatedSeat.seatY
+        tz: personActor.seatedSeat.seatZ
       });
     } else if (cmd.kind === 'walk') {
       if (cmd.partId) {
@@ -2266,14 +1903,14 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
           tz: fz,
           standX: pt.standX,
           standZ: pt.standZ,
-          faceYaw: pt.faceYaw,
-          reachY: fy
+          faceYaw: pt.faceYaw
         });
       }
     }
 
     if (!steps.length) return false;
     const first = steps.shift();
+    personActor.posture = null;
     personActor.queue = steps;
     personActor.directed = true;
     personActor.currentAction = first;
@@ -2387,6 +2024,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       const eased = 1 - Math.pow(1 - t, 3);
       direction.lerpVectors(camAnim.fromDir, camAnim.toDir, eased).normalize();
       const dist = camAnim.fromDist + (camAnim.toDist - camAnim.fromDist) * eased;
+      orbit.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, eased);
       activeCam.position.copy(orbit.target).addScaledVector(direction, dist);
       if (projectionMode === 'orthographic') {
         orthoCam.zoom = camAnim.fromZoom + (camAnim.toZoom - camAnim.fromZoom) * eased;
@@ -2425,8 +2063,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     const animating = stepAnimations(now, dt);
     const damped = orbit.enableDamping ? orbit.update() : false;
     if (projectionDirty) fitProjection();
-    if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
-    else renderer.render(scene, activeCam);
+    drawScene();
     if (animating || damped) schedule();
     else lastFrameTime = 0;
   }
@@ -2448,14 +2085,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     const zoomRatio = prevBase / prevDist;
     width = w; height = h;
     if (w && h) {
-      renderer.setSize(w, h, false);
-      if (composer) {
-        composer.setPixelRatio(renderer.getPixelRatio());
-        composer.setSize(w, h);
-      }
+      if (!movieRecState) resizePreview();
       if (projectionMode === 'perspective' && ready) {
-        const { reqHalfH, hz } = computeProjectionMetrics('static');
-        baseDist = reqHalfH / Math.tan(rad(perspCam.fov * 0.5)) + hz * 0.55;
+        baseDist = computeProjectionMetrics().distance;
         direction.subVectors(perspCam.position, orbit.target).normalize();
         perspCam.position.copy(orbit.target).addScaledVector(direction, baseDist / clamp(zoomRatio, orbit.minZoom, orbit.maxZoom));
         orbit.minDistance = baseDist / orbit.maxZoom;
@@ -2577,9 +2209,15 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
     const prevBase = baseDist;
     const prevDist = activeCam.position.distanceTo(orbit.target) || prevBase;
-    const zoomRatio = ready ? clamp(prevBase / prevDist, orbit.minZoom, orbit.maxZoom) : 1;
+    const zoomRatio = ready && !camAnim ? clamp(prevBase / prevDist, orbit.minZoom, orbit.maxZoom) : 1;
 
-    direction.subVectors(activeCam.position, orbit.target).normalize();
+    // A pending preset still targets the old bounds. Finish its orientation
+    // here and frame the new figure instead of restoring a furniture-only fit.
+    if (camAnim) {
+      direction.copy(camAnim.toDir);
+      orthoCam.zoom = camAnim.toZoom;
+      camAnim = null;
+    } else direction.subVectors(activeCam.position, orbit.target).normalize();
     staticBounds.getCenter(focus);
     orbit.target.copy(focus);
 
@@ -2591,19 +2229,14 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
     activeCam.position.copy(focus).addScaledVector(direction, Math.max(5, radius * 4));
     activeCam.lookAt(focus);
-    if (width && height) {
-      const { reqHalfH, hz } = computeProjectionMetrics('static');
-      baseDist = reqHalfH / Math.tan(rad(perspCam.fov * 0.5)) + hz * 0.55;
-    } else {
-      baseDist = radius * 4.2;
-    }
+    updatePartLiveCorners();
+    baseDist = width && height ? computeProjectionMetrics().distance : radius * 4.2;
 
     orbit.minDistance = baseDist / orbit.maxZoom;
     orbit.maxDistance = baseDist / orbit.minZoom;
     const targetDist = projectionMode === 'perspective' ? baseDist / zoomRatio : radius * 4;
     activeCam.position.copy(focus).addScaledVector(direction, targetDist);
     orbit.update();
-    updatePartLiveCorners();
     applyCoplanarOffsetMitigation();
     room.fit(staticFurnitureBounds, personBounds, p.visible);
     projectionDirty = true;
@@ -2636,6 +2269,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     if (resized || optionChanged) {
       optionsCache = { ...state.options };
       kinematics.setDimensionsAndOptions(d, state.options);
+      movieDoorPlan = null;
     }
 
     for (const p of parts) {
@@ -2691,46 +2325,54 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
     const posMap = liveJointPositions();
     if (restoreJoints) jointAutoCloseTimers.clear();
-    for (const j of joints.values()) {
-      const requested = state.joints[j.id];
-      if (!j.initialized || restoreJoints || !animate || reducedMotion) {
-        if (!j.initialized || restoreJoints) {
-          j.current = j.target = requested;
-          j.velocity = 0;
-          j.initialized = true;
-          applyJointTransform(j, j.current);
-          posMap[j.id] = j.current;
-          jointImmediate = true;
-        } else if (resized || Math.abs(j.current - requested) > 1e-6) {
-          const res = kinematics.resolveJointMotion(j.id, j.current, requested, posMap);
-          j.current = j.target = res.progress;
-          j.velocity = 0;
-          posMap[j.id] = res.progress;
-          applyJointTransform(j, j.current);
-          jointImmediate = true;
-          if (res.blocked) {
-            const col = {
-              id: j.id,
-              label: j.label,
-              blockerLabel: res.blocker.label,
-              blockerJointId: res.blocker.jointId,
-              blockerPartId: res.blocker.partId,
-              progress: res.progress
-            };
-            triggerBlockerFlash(col);
-            callbacks.onJointBlocked?.(col);
+    const immediate = !animate || reducedMotion;
+    const retractFirst = ready && immediate && !restoreJoints;
+    // Immediate updates have no physics frames in which a door can wait.
+    // Retract drawers before resolving the door sweeps against the live pose.
+    for (let pass = retractFirst ? 0 : 1; pass < 2; pass++) {
+      for (const j of joints.values()) {
+        const requested = state.joints[j.id];
+        const retracting = retractFirst && requested === 0 && (j.def.type === 'slide' || j.def.type === 'slide-x');
+        if (retracting !== (pass === 0)) continue;
+        if (!j.initialized || restoreJoints || immediate) {
+          if (!j.initialized || restoreJoints) {
+            j.current = j.target = requested;
+            j.velocity = 0;
+            j.initialized = true;
+            applyJointTransform(j, j.current);
+            posMap[j.id] = j.current;
+            jointImmediate = true;
+          } else if (resized || Math.abs(j.current - requested) > 1e-6) {
+            const res = kinematics.resolveJointMotion(j.id, j.current, requested, posMap);
+            j.current = j.target = res.progress;
+            j.velocity = 0;
+            posMap[j.id] = res.progress;
+            applyJointTransform(j, j.current);
+            jointImmediate = true;
+            if (res.blocked) {
+              const col = {
+                id: j.id,
+                label: j.label,
+                blockerLabel: res.blocker.label,
+                blockerJointId: res.blocker.jointId,
+                blockerPartId: res.blocker.partId,
+                progress: res.progress
+              };
+              triggerBlockerFlash(col);
+              callbacks.onJointBlocked?.(col);
+            }
           }
-        }
-      } else {
-        const actorDrivingJoint =
-          personActor.phase === 'acting' &&
-          personActor.currentAction?.kind === 'joint' &&
-          personActor.currentAction.id === j.id &&
-          Math.abs(requested - personActor.currentAction.goal) < 0.05;
-        if (!actorDrivingJoint) {
-          j.target = requested;
-          if (requested > 0.45) armJointAutoClose(j.id);
-          else clearJointAutoClose(j.id);
+        } else {
+          const actorDrivingJoint =
+            personActor.phase === 'acting' &&
+            personActor.currentAction?.kind === 'joint' &&
+            personActor.currentAction.id === j.id &&
+            Math.abs(requested - personActor.currentAction.goal) < 0.05;
+          if (!actorDrivingJoint) {
+            j.target = requested;
+            if (requested > 0.45) armJointAutoClose(j.id);
+            else clearJointAutoClose(j.id);
+          }
         }
       }
     }
@@ -2739,7 +2381,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       const target = state.switches?.[sw.def.id] ? 1 : 0;
       if (resized && sw.light) {
         positionPart(sw.light, resolveVec(sw.def.light.center, d), sw.joint);
-        renderer.shadowMap.needsUpdate = true;
       }
       if (!sw.initialized || !animate || reducedMotion) {
         sw.current = sw.target = sw.from = target;
@@ -2764,8 +2405,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     if (prior && prior.side !== personState.side && !actorActive) {
       personActor.hasMoved = false;
     }
-    if (prior && prior.pose !== personState.pose && !actorActive) {
-      personActor.sitBlend = personState.pose === 'seated' ? 1 : 0;
+    if (!actorActive && (prior?.pose !== personState.pose || prior?.visible !== personState.visible || restoreJoints)) {
+      const to = personState.pose === 'seated' ? 1 : 0;
+      const canAnimate = prior?.visible && personState.visible && !reducedMotion && !restoreJoints;
+      personActor.posture = canAnimate ? { from: personActor.sitBlend, to, time: 0 } : null;
+      if (!personActor.posture) personActor.sitBlend = to;
       personActor.seatHeightNorm = 0;
       personActor.seatedSeat = null;
     }
@@ -2779,10 +2423,12 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     }
     person.update(personState);
     applyAccessibilityState();
+    // Frame the whole standing silhouette throughout a manual sit or rise.
+    if (personActor.posture && layout) person.setMotion({ sitBlend: 0 });
     if (actorActive || personActor.hasMoved) {
       person.root.position.set(personActor.posX, 0, personActor.posZ);
       person.root.rotation.y = personActor.yaw;
-      person.setMotion?.(currentMotionPayload());
+      person.setMotion(personActor);
     }
 
     if (layout) updateLayout(personState);
@@ -2790,6 +2436,36 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     updateKinematicsPersonObstacle();
     ready = true;
     schedule();
+  }
+
+  function transitionCamera(toTarget, toDir, toDist, toZoom, immediate = false) {
+    zoomFactorPending = 1;
+    if (immediate || reducedMotion || !ready) {
+      camAnim = null;
+      orbit.target.copy(toTarget);
+      activeCam.position.copy(toTarget).addScaledVector(toDir, toDist);
+      orthoCam.zoom = toZoom;
+      orbit.update();
+      cameraChanged();
+    } else {
+      const fromDir = vector().subVectors(activeCam.position, orbit.target);
+      const fromDist = fromDir.length();
+      camAnim = {
+        fromTarget: orbit.target.clone(), toTarget: toTarget.clone(),
+        fromDir: fromDir.normalize(), toDir, fromDist, toDist,
+        fromZoom: orthoCam.zoom, toZoom,
+        startTime: performance.now(), duration: 380
+      };
+      schedule();
+    }
+  }
+
+  function focusCameraAt(point) {
+    // A shallow ray near the horizon can meet the floor far outside the room.
+    if (point.distanceToSquared(focus) > 4 * staticBounds.min.distanceToSquared(staticBounds.max)) return;
+    const offset = vector().subVectors(activeCam.position, orbit.target);
+    const distance = offset.length();
+    transitionCamera(point, offset.normalize(), distance, orthoCam.zoom);
   }
 
   function view(name, { yaw = 0, immediate = false } = {}) {
@@ -2802,17 +2478,14 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     else throw new Error(`Unknown camera view: ${name}`);
     if (yaw) toDir.applyAxisAngle(up.set(0, 1, 0), rad(yaw));
 
-    const fromDir = vector().subVectors(activeCam.position, orbit.target).normalize();
-    const fromDist = activeCam.position.distanceTo(orbit.target);
     const radius = Math.max(5, staticBounds.min.distanceTo(staticBounds.max) * 0.5);
     let toDist = radius * 2;
     if (projectionMode === 'perspective') {
       if (width && height) {
         const savedPos = activeCam.position.clone();
-        activeCam.position.copy(orbit.target).addScaledVector(toDir, Math.max(5, radius * 4));
-        activeCam.lookAt(orbit.target);
-        const { reqHalfH, hz } = computeProjectionMetrics('static');
-        baseDist = reqHalfH / Math.tan(rad(perspCam.fov * 0.5)) + hz * 0.55;
+        activeCam.position.copy(focus).addScaledVector(toDir, Math.max(5, radius * 4));
+        activeCam.lookAt(focus);
+        baseDist = computeProjectionMetrics().distance;
         orbit.minDistance = baseDist / orbit.maxZoom;
         orbit.maxDistance = baseDist / orbit.minZoom;
         activeCam.position.copy(savedPos);
@@ -2821,20 +2494,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       toDist = baseDist;
     }
 
-    if (immediate || reducedMotion || !ready) {
-      camAnim = null;
-      activeCam.position.copy(orbit.target).addScaledVector(toDir, toDist);
-      orthoCam.zoom = 1;
-      orbit.update();
-      cameraChanged();
-    } else {
-      camAnim = {
-        fromDir, toDir, fromDist, toDist,
-        fromZoom: orthoCam.zoom, toZoom: 1,
-        startTime: performance.now(), duration: 380
-      };
-      schedule();
-    }
+    transitionCamera(focus, toDir, toDist, 1, immediate);
   }
 
   function zoom(factor) {
@@ -2875,23 +2535,20 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       perspCam.position.copy(orbit.target).addScaledVector(direction, dist);
       activeCam = perspCam;
     }
-    if (renderPass) renderPass.camera = activeCam;
-    if (gtaoPass) {
-      gtaoPass.camera = activeCam;
-      const isPersp = activeCam.isPerspectiveCamera ? 1 : 0;
-      if (gtaoPass.gtaoMaterial.defines.PERSPECTIVE_CAMERA !== isPersp) {
-        gtaoPass.gtaoMaterial.defines.PERSPECTIVE_CAMERA = isPersp;
-        gtaoPass.gtaoMaterial.needsUpdate = true;
-      }
-    }
     orbit.object = activeCam;
     orbit.update();
     cameraChanged();
   }
 
   function setLighting(name) {
-    lighting.setPreset(name);
+    lighting = STUDIO_PRESETS[name] ?? STUDIO_PRESETS.daylight;
+    renderer.setLighting(lighting);
     refreshSwitches();
+    schedule();
+  }
+
+  function setSunTime(minute) {
+    renderer.setSunTime(minute);
     schedule();
   }
 
@@ -2899,9 +2556,13 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     backdropMode = mode === 'room' ? 'room' : 'studio';
     const isRoom = backdropMode === 'room';
     room.setVisible(isRoom);
-    lighting.setFloorVisible(!isRoom);
-    updateAoClipBox();
-    renderer.shadowMap.needsUpdate = true;
+    studioFloor.visible = !isRoom;
+    renderer.setRoomEnvironment(isRoom);
+    schedule();
+  }
+
+  function setRoomHdr(bytes) {
+    renderer.setRoomHdr(bytes);
     schedule();
   }
 
@@ -2913,7 +2574,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   function setXray(enabled) {
     xrayEnabled = Boolean(enabled);
     applyXrayState(xrayEnabled || accessibilityEnabled);
-    renderer.shadowMap.needsUpdate = true;
     schedule();
   }
 
@@ -2921,7 +2581,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     accessibilityEnabled = Boolean(enabled);
     applyXrayState(xrayEnabled || accessibilityEnabled);
     applyAccessibilityState();
-    renderer.shadowMap.needsUpdate = true;
     schedule();
   }
 
@@ -2980,28 +2639,33 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   const floorPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
   const floorHitPoint = new T.Vector3();
   const activePointers = new Set();
+  const clickSlop = 6;
+  const root = canvas.ownerDocument.documentElement;
   let pointerDown = null;
   let rightDown = null;
 
-  function pickInteractive(clientX, clientY) {
+  function setPickRay(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
+    if (!rect.width || !rect.height) return false;
     pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, activeCam);
+    return true;
+  }
+
+  function pickInteractive() {
     const hits = raycaster.intersectObjects(interactiveMeshes, false);
-    const visibleHits = [];
+    if (person.root.visible) raycaster.intersectObject(person.root, true, hits);
+    const preferInner = xrayEnabled || accessibilityEnabled;
+    let front = null;
     for (const hit of hits) {
       let visible = true;
       for (let o = hit.object; o; o = o.parent) { if (!o.visible) { visible = false; break; } }
-      if (visible && hit.object.userData.interactive) visibleHits.push(hit.object);
+      if (!visible || !hit.object.userData.interactive) continue;
+      if (!preferInner || !isXrayFront(hit.object.userData.part)) return hit;
+      front ??= hit;
     }
-    if (!visibleHits.length) return null;
-    if (xrayEnabled || accessibilityEnabled) {
-      const inner = visibleHits.find(obj => !isXrayFront(obj.userData.part));
-      if (inner) return inner;
-    }
-    return visibleHits[0];
+    return front;
   }
 
   let activeHoverKey = null;
@@ -3046,21 +2710,40 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     });
   }
 
+  function finishPrimaryPointer() {
+    const down = pointerDown;
+    pointerDown = null;
+    if (down?.navigate) {
+      orbit.enablePan = false;
+      orbit.enableDamping = !reducedMotion;
+      root.classList.remove('camera-grip');
+    }
+    return down;
+  }
+
   canvas.addEventListener('pointerdown', e => {
     activePointers.add(e.pointerId);
     if (activePointers.size > 1) {
-      pointerDown = null;
+      finishPrimaryPointer();
       rightDown = null;
       setHoverHit(null);
       return;
     }
     if (e.button === 0) {
-      pointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      const navigate = e.shiftKey && e.pointerType !== 'touch';
+      pointerDown = { x: e.clientX, y: e.clientY, id: e.pointerId, navigate, dragged: false };
+      if (navigate) {
+        // OrbitControls captures the pointer and maps Shift + primary to pan.
+        // Enable that path before its listener sees the press.
+        orbit.enablePan = true;
+        root.classList.add('camera-grip');
+        setHoverHit(null);
+      }
       canvas.style.cursor = 'grabbing';
     } else if (e.button === 2) {
       rightDown = { x: e.clientX, y: e.clientY };
     }
-  });
+  }, { capture: true });
   canvas.addEventListener('contextmenu', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -3070,7 +2753,8 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     const stageRect = container.getBoundingClientRect();
     const x = e.clientX - stageRect.left;
     const y = e.clientY - stageRect.top;
-    const hit = pickInteractive(e.clientX, e.clientY);
+    if (!setPickRay(e.clientX, e.clientY)) return;
+    const hit = pickInteractive()?.object;
     if (hit) {
       const action = hit.userData.interactive;
       const partObj = hit.userData.part ?? null;
@@ -3094,11 +2778,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       return;
     }
 
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointer, activeCam);
     if (raycaster.ray.intersectPlane(floorPlane, floorHitPoint)) {
       callbacks.onContextMenu?.({
         kind: 'floor',
@@ -3111,13 +2790,17 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   canvas.addEventListener('pointermove', e => {
     if (activePointers.size > 1) return;
     if (pointerDown && e.pointerId === pointerDown.id) {
-      if (Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) >= 6) {
+      if (!pointerDown.dragged && Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) >= clickSlop) {
+        pointerDown.dragged = true;
+        if (pointerDown.navigate) orbit.enableDamping = false;
         setHoverHit(null);
       }
+      // Do not pan on tiny movements during a Shift-click.
+      if (pointerDown.navigate && !pointerDown.dragged) e.stopPropagation();
       return;
     }
     if (e.pointerType !== 'mouse') return;
-    const hit = pickInteractive(e.clientX, e.clientY);
+    const hit = setPickRay(e.clientX, e.clientY) ? pickInteractive()?.object : null;
     setHoverHit(hit, e.clientX, e.clientY);
   });
   canvas.addEventListener('pointerleave', () => {
@@ -3129,19 +2812,24 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       if (activePointers.size === 0) canvas.style.cursor = activeHoverKey ? 'pointer' : 'grab';
       return;
     }
-    const moved = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
-    pointerDown = null;
-    if (moved < 6) {
-      const hit = pickInteractive(e.clientX, e.clientY);
-      if (hit) callbacks.onInteract?.(hit.userData.interactive);
+    const { x, y, navigate, dragged } = finishPrimaryPointer();
+    if (ready && !dragged && Math.hypot(e.clientX - x, e.clientY - y) < clickSlop && setPickRay(e.clientX, e.clientY)) {
+      const hit = pickInteractive();
+      if (navigate) {
+        const point = hit?.point ?? raycaster.ray.intersectPlane(floorPlane, floorHitPoint);
+        setHoverHit(null);
+        if (point) focusCameraAt(point);
+      } else if (hit) callbacks.onInteract?.(hit.object.userData.interactive);
     }
     canvas.style.cursor = activeHoverKey ? 'pointer' : 'grab';
   });
-  canvas.addEventListener('pointercancel', e => {
+  function cancelPointer(e) {
     activePointers.delete(e.pointerId);
-    pointerDown = null;
-    canvas.style.cursor = 'grab';
-  });
+    if (e.pointerId === pointerDown?.id) finishPrimaryPointer();
+    if (activePointers.size === 0) canvas.style.cursor = 'grab';
+  }
+  canvas.addEventListener('pointercancel', cancelPointer);
+  canvas.addEventListener('lostpointercapture', cancelPointer);
 
   function loadDataImage(dataUri) {
     return new Promise(resolve => {
@@ -3155,8 +2843,8 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
   async function exportPng({ scale = 2, transparent = false, includeGuides = false, includeCaption = false, caption = null } = {}) {
     if (!ready || !width || !height) throw new Error('3D view is not ready yet.');
-    const maxTex = Math.min(4096, renderer.capabilities.maxTextureSize || 4096);
-    const safeScale = Math.max(1, Math.min(scale, maxTex / Math.max(width, height)));
+    const maxTex = Math.min(4096, renderer.maxTextureSize);
+    const safeScale = Math.min(Math.max(1, scale), maxTex / Math.max(width, height));
     const exportW = Math.max(1, Math.round(width * safeScale));
     const exportH = Math.max(1, Math.round(height * safeScale));
     const footerH = includeCaption ? Math.round(74 * safeScale) : 0;
@@ -3166,31 +2854,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     outCanvas.height = exportH + footerH;
     const ctx = outCanvas.getContext('2d');
 
-    const savedPR = renderer.getPixelRatio();
-    const savedBg = scene.background;
-    const savedClearColor = new T.Color();
-    renderer.getClearColor(savedClearColor);
-    const savedClearAlpha = renderer.getClearAlpha();
-
     try {
-      renderer.setPixelRatio(1);
-      renderer.setSize(exportW, exportH, false);
-      const useAoComposer = Boolean(composer && aoEnabled && !xrayEnabled && !accessibilityEnabled && !transparent);
-      if (useAoComposer) {
-        composer.setPixelRatio(1);
-        composer.setSize(exportW, exportH);
-      }
-      if (transparent) {
-        scene.background = null;
-        renderer.setClearColor(0x000000, 0);
-      } else {
-        scene.background = lighting.getBackdropTexture();
-        renderer.setClearColor(0x000000, 1);
-      }
-
+      renderer.resize(exportW, exportH);
       const aspect = exportW / exportH;
       if (projectionMode === 'orthographic') {
-        const { reqHalfH } = computeProjectionMetrics('live');
+        const { reqHalfH } = computeProjectionMetrics();
         orthoCam.top = reqHalfH;
         orthoCam.bottom = -reqHalfH;
         orthoCam.right = reqHalfH * aspect;
@@ -3201,8 +2869,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         perspCam.updateProjectionMatrix();
       }
 
-      if (useAoComposer) composer.render();
-      else renderer.render(scene, activeCam);
+      drawScene(transparent);
       ctx.drawImage(canvas, 0, 0, exportW, exportH);
 
       if (includeGuides) {
@@ -3265,17 +2932,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         ctx.fillText(caption.disclaimer || 'Form Study · Visual reference only', metaX, midY + 4 * safeScale);
       }
     } finally {
-      renderer.setPixelRatio(savedPR);
-      renderer.setSize(width, height, false);
-      if (composer) {
-        composer.setPixelRatio(savedPR);
-        composer.setSize(width, height);
-      }
-      scene.background = savedBg;
-      renderer.setClearColor(savedClearColor, savedClearAlpha);
+      resizePreview();
       fitProjection();
-      if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
-      else renderer.render(scene, activeCam);
+      drawScene();
     }
 
     const blob = await new Promise((resolve, reject) => {
@@ -3290,7 +2949,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     const snapH = 820;
     const aspect = snapW / snapH;
 
-    const savedPR = renderer.getPixelRatio();
     const savedMode = projectionMode;
     const savedCamPos = activeCam.position.clone();
     const savedTarget = orbit.target.clone();
@@ -3301,24 +2959,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     const savedPersonRotY = person.root.rotation.y;
     const savedXray = xrayEnabled;
     const savedHotspots = hotspotsEnabled;
-    const savedBg = scene.background;
 
     const snapCanvas = document.createElement('canvas');
     snapCanvas.width = snapW;
     snapCanvas.height = snapH;
     const ctx = snapCanvas.getContext('2d');
-
-    const syncComposerCam = cam => {
-      if (renderPass) renderPass.camera = cam;
-      if (gtaoPass) {
-        gtaoPass.camera = cam;
-        const isPersp = cam.isPerspectiveCamera ? 1 : 0;
-        if (gtaoPass.gtaoMaterial.defines.PERSPECTIVE_CAMERA !== isPersp) {
-          gtaoPass.gtaoMaterial.defines.PERSPECTIVE_CAMERA = isPersp;
-          gtaoPass.gtaoMaterial.needsUpdate = true;
-        }
-      }
-    };
 
     const snapView = async (viewKey, projMode, guidesOn, xrayOn, personOn) => {
       const toDir = vector();
@@ -3334,7 +2979,6 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
 
       projectionMode = projMode;
       activeCam = projMode === 'orthographic' ? orthoCam : perspCam;
-      syncComposerCam(activeCam);
 
       const box = person.root.visible
         ? staticBounds
@@ -3383,20 +3027,8 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
         perspCam.lookAt(snapTarget);
       }
 
-      renderer.setPixelRatio(1);
-      renderer.setSize(snapW, snapH, false);
-      const useAo = Boolean(composer && aoEnabled && !xrayEnabled);
-      if (useAo) {
-        composer.setPixelRatio(1);
-        composer.setSize(snapW, snapH);
-      }
-      scene.background = lighting.getBackdropTexture();
-      renderer.setClearColor(0x000000, 1);
-      updateAoClipBox();
-
-      if (useAo) composer.render();
-      else renderer.render(scene, activeCam);
-
+      renderer.resize(snapW, snapH);
+      drawScene();
       ctx.clearRect(0, 0, snapW, snapH);
       ctx.drawImage(canvas, 0, 0, snapW, snapH);
       if (guidesOn) {
@@ -3423,12 +3055,11 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       person.root.visible = savedPersonVis;
       person.root.position.copy(savedPersonPos);
       person.root.rotation.y = savedPersonRotY;
-      if (personActor.running || personActor.directed || personActor.hasMoved) person.setMotion?.(currentMotionPayload());
+      if (personActor.running || personActor.directed || personActor.hasMoved) person.setMotion(personActor);
       showGuides = savedShowGuides;
       guides.set(showGuides, dims);
       projectionMode = savedMode;
       activeCam = savedMode === 'orthographic' ? orthoCam : perspCam;
-      syncComposerCam(activeCam);
       orbit.object = activeCam;
       orbit.target.copy(savedTarget);
       activeCam.position.copy(savedCamPos);
@@ -3436,17 +3067,10 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       orthoCam.updateProjectionMatrix();
       orbit.update();
       hotspotsEnabled = savedHotspots;
-      scene.background = savedBg;
-      renderer.setPixelRatio(savedPR);
-      renderer.setSize(width, height, false);
-      if (composer) {
-        composer.setPixelRatio(savedPR);
-        composer.setSize(width, height);
-      }
+      resizePreview();
       updatePartLiveCorners();
       fitProjection();
-      if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
-      else renderer.render(scene, activeCam);
+      drawScene();
     }
   }
 
@@ -3475,6 +3099,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   }
 
   function setMovieMode(active) {
+    if (movieModeActive === Boolean(active)) return;
     movieModeActive = Boolean(active);
     updateKinematicsPersonObstacle();
     if (!movieModeActive) {
@@ -3503,8 +3128,28 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     return planSafeOpenAll(kinematics, spec.joints, liveJointPositions());
   }
 
-  function planWaveJoints(orderedIds, localProgress, mode = 'openDoorsWave') {
-    return planConflictFreeWaveTargets(kinematics, orderedIds, localProgress, liveJointPositions(), mode);
+  function setMovieDoorProgress(orderedIds, progress) {
+    if (!orderedIds.length) return;
+    if (!movieModeActive && (personActor.running || personActor.directed)) setPersonAutoRun(false);
+    movieDoorPlan ??= new Map(planSequentialOpening(kinematics, orderedIds)
+      .map(({ id, limit }, i) => [id, { limit, i }]));
+    if (jointAutoCloseTimers.size) jointAutoCloseTimers.clear();
+    let synced;
+    for (const j of joints.values()) {
+      const step = movieDoorPlan.get(j.id);
+      const value = step ? step.limit * movieJointOpening(progress, step.i, movieDoorPlan.size) : 0;
+      if (j.current === value && j.target === value && j.velocity === 0) continue;
+      j.current = j.target = value;
+      j.velocity = 0;
+      applyJointTransform(j, value);
+      (synced ??= {})[j.id] = value;
+    }
+    if (synced) {
+      updatePartLiveCorners();
+      projectionDirty = true;
+      callbacks.onJointSync?.(synced);
+      schedule();
+    }
   }
 
   function setCameraPose({ yawDeg = 28, pitchDeg = 18, zoom = 1, cameraMode = 'orbit', localProgress = 0 } = {}) {
@@ -3624,16 +3269,8 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
   function beginMovieRecording(outW = 1280, outH = 720) {
     if (!ready || !width || !height) throw new Error('3D view is not ready yet.');
     if (movieRecState) endMovieRecording();
-    const savedClearColor = new T.Color();
-    renderer.getClearColor(savedClearColor);
     const saved = {
-      outW,
-      outH,
-      savedPR: renderer.getPixelRatio(),
       savedMode: projectionMode,
-      savedBg: scene.background,
-      savedClearColor,
-      savedClearAlpha: renderer.getClearAlpha(),
       savedHotspots: hotspotsEnabled,
       savedShowGuides: showGuides,
       lastNow: performance.now()
@@ -3642,16 +3279,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     hotspotsEnabled = false;
     updateHotspots();
     if (dims) guides.set(false, dims);
-    renderer.setPixelRatio(1);
-    renderer.setSize(outW, outH, false);
-    if (composer) {
-      composer.setPixelRatio(1);
-      composer.setSize(outW, outH);
-    }
+    renderer.resize(outW, outH);
     perspCam.aspect = outW / outH;
     perspCam.updateProjectionMatrix();
-    scene.background = lighting.getBackdropTexture();
-    renderer.setClearColor(0x000000, 1);
     movieRecState = saved;
     return true;
   }
@@ -3663,12 +3293,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
       : clamp((now - movieRecState.lastNow) / 1000, 0.001, 0.05);
     movieRecState.lastNow = now;
     stepAnimations(now, dt);
-    updateAoClipBox();
-    scene.background = lighting.getBackdropTexture();
     perspCam.aspect = outW / outH;
     perspCam.updateProjectionMatrix();
-    if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
-    else renderer.render(scene, activeCam);
+    drawScene();
     ctx.drawImage(canvas, 0, 0, outW, outH);
   }
 
@@ -3676,21 +3303,13 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     if (!movieRecState) return;
     const saved = movieRecState;
     movieRecState = null;
-    renderer.setPixelRatio(saved.savedPR);
-    renderer.setSize(width, height, false);
-    if (composer) {
-      composer.setPixelRatio(saved.savedPR);
-      composer.setSize(width, height);
-    }
-    scene.background = saved.savedBg;
-    renderer.setClearColor(saved.savedClearColor, saved.savedClearAlpha);
+    resizePreview();
     hotspotsEnabled = saved.savedHotspots;
     showGuides = saved.savedShowGuides;
     if (dims) guides.set(showGuides, dims);
     if (saved.savedMode !== projectionMode) setProjection(saved.savedMode);
     fitProjection();
-    if (composer && aoEnabled && !xrayEnabled && !accessibilityEnabled) composer.render();
-    else renderer.render(scene, activeCam);
+    drawScene();
     lastFrameTime = 0;
   }
 
@@ -3701,7 +3320,9 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     turn,
     setProjection,
     setLighting,
+    setSunTime,
     setBackdrop,
+    setRoomHdr,
     setRoomStyle,
     setXray,
     setAccessibility,
@@ -3722,7 +3343,7 @@ export async function createStudio(container, spec, assets, callbacks = {}, init
     setMovieMode,
     planJointToggle,
     planOpenAllJoints,
-    planWaveJoints,
+    setMovieDoorProgress,
     beginMovieRecording,
     renderMovieFrame,
     endMovieRecording

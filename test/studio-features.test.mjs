@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {
   STUDIO_PRESETS,
+  DEFAULT_SUN_TIME,
+  sunAtMinute,
   LED_TEMPS,
   ROOM_WALL_PRESETS,
   ROOM_FLOOR_PRESETS
@@ -22,6 +24,22 @@ test('STUDIO_PRESETS includes calibrated evening preset with strong internal lig
   }
   assert.ok(STUDIO_PRESETS.evening.lightBoost > STUDIO_PRESETS.daylight.lightBoost);
   assert.ok(STUDIO_PRESETS.evening.keyIntensity < STUDIO_PRESETS.daylight.keyIntensity);
+});
+
+test('daylight keeps the 11:00 preview, travels across the room, and goes dark after sunset', () => {
+  assert.equal(DEFAULT_SUN_TIME, 660);
+  assert.deepEqual(sunAtMinute(DEFAULT_SUN_TIME), {
+    direction: [-1.4, 2.4, 1.7], power: 1, warmth: 0, sky: 1
+  });
+  const morning = sunAtMinute(8 * 60), afternoon = sunAtMinute(16 * 60);
+  assert.ok(morning.direction[0] < 0 && afternoon.direction[0] > 0, 'light must move from left to right');
+  assert.ok(morning.direction[1] > 0 && afternoon.direction[1] > 0);
+  const golden = sunAtMinute(17 * 60);
+  assert.ok(golden.warmth > 0.5 && golden.power > 0 && golden.power < afternoon.power);
+  for (const minute of [0, 359, 360, 1080, 1081, 1440]) {
+    assert.equal(sunAtMinute(minute).power, 0, 'no direct sun below the horizon');
+    assert.ok(sunAtMinute(minute).sky < golden.sky, 'indirect daylight fades at night');
+  }
 });
 
 test('LED_TEMPS, ROOM_WALL_PRESETS, and ROOM_FLOOR_PRESETS expose valid presets', () => {

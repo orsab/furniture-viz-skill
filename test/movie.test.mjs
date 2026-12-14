@@ -8,7 +8,7 @@ import {
   MIN_TEASER_SECONDS,
   SCENE_ACTIONS,
   TEASER_STYLES,
-  computeJointWaveTargets,
+  movieJointOpening,
   createShotFromCameraPose,
   createShotFromPreset,
   distributeDurations,
@@ -45,10 +45,6 @@ test('generateAutoTeaser produces exact requested duration across styles and spe
           assert.ok(shot.startZoom >= 0.45 && shot.startZoom <= 3);
           assert.ok(shot.endZoom >= 0.45 && shot.endZoom <= 3);
           if (spec === minimalSpec) {
-            assert.notEqual(shot.sceneAction, 'openDoors');
-            assert.notEqual(shot.sceneAction, 'closeDoors');
-            assert.notEqual(shot.sceneAction, 'openDoorsWave');
-            assert.notEqual(shot.sceneAction, 'closeDoorsWave');
             assert.notEqual(shot.sceneAction, 'xrayOn');
           }
         }
@@ -76,7 +72,7 @@ test('turntable style creates seamless continuous 360-degree camera rotation', (
   assert.ok(Math.abs(span - 360) < 1e-6);
 });
 
-test('getOrderedWaveJoints and computeJointWaveTargets sequence doors one by one cleanly', async () => {
+test('movie doors follow elevation order and keep internal drawers retracted', async () => {
   const v4 = JSON.parse(await readFile(new URL('../private/primary-bedroom-joinery-v4.json', import.meta.url), 'utf8'));
   const linea = JSON.parse(await readFile(new URL('../examples/linea.json', import.meta.url), 'utf8'));
 
@@ -89,27 +85,8 @@ test('getOrderedWaveJoints and computeJointWaveTargets sequence doors one by one
   assert.equal(v4Order[v4Order.length - 1], 'b-door-5');
 
   const lineaOrder = getOrderedWaveJoints(linea);
-  assert.deepEqual(lineaOrder, ['door', 'drawer']);
-
-  // Open wave starts opening sequentially from door 0 -> N-1
-  const openEarly = computeJointWaveTargets(v4Order, 0.05, 'openDoorsWave');
-  assert.equal(openEarly[v4Order[0]], 1);
-  assert.equal(openEarly[v4Order[v4Order.length - 1]], 0);
-
-  const openMid = computeJointWaveTargets(v4Order, 0.5, 'openDoorsWave');
-  const midOpenCount = v4Order.filter(id => openMid[id] === 1).length;
-  assert.ok(midOpenCount >= 4 && midOpenCount <= 8);
-
-  const openEnd = computeJointWaveTargets(v4Order, 1.0, 'openDoorsWave');
-  assert.ok(v4Order.every(id => openEnd[id] === 1));
-
-  // Close wave closes in reverse order N-1 -> 0
-  const closeEarly = computeJointWaveTargets(v4Order, 0.05, 'closeDoorsWave');
-  assert.equal(closeEarly[v4Order[v4Order.length - 1]], 0);
-  assert.equal(closeEarly[v4Order[0]], 1);
-
-  const closeEnd = computeJointWaveTargets(v4Order, 1.0, 'closeDoorsWave');
-  assert.ok(v4Order.every(id => closeEnd[id] === 0));
+  assert.deepEqual(lineaOrder, ['door']);
+  assert.deepEqual(getOrderedWaveJoints({ joints: [{ id: 'drawer', type: 'slide' }] }), ['drawer']);
 });
 
 test('generateRandomTeaser varies flows, never repeats adjacent moves, and preserves exact seconds', async () => {
@@ -134,10 +111,36 @@ test('generateRandomTeaser varies flows, never repeats adjacent moves, and prese
 
   const resMin = generateRandomTeaser({ totalSeconds: 10, spec: minimal, rng: rngA });
   for (const s of resMin.shots) {
-    assert.notEqual(s.sceneAction, 'openDoorsWave');
-    assert.notEqual(s.sceneAction, 'closeDoorsWave');
-    assert.notEqual(s.sceneAction, 'openDoors');
     assert.notEqual(s.sceneAction, 'xrayOn');
+  }
+});
+
+test('all movie styles and single-shot movies start closed, reveal the doors, and end closed', () => {
+  const spec = { joints: [{ id: 'door', type: 'hinge' }] };
+  const sequences = [
+    ...TEASER_STYLES.map(({ id }) => generateAutoTeaser({ totalSeconds: 12, style: id, spec }).shots),
+    generateRandomTeaser({ totalSeconds: 3, spec, rng: () => .4 }).shots,
+    [createShotFromPreset('heroOrbit', { durationSec: .5 })]
+  ];
+  for (const shots of sequences) {
+    const duration = getSequenceDuration(shots);
+    const at = fraction => evaluateMovieTimeline(shots, duration * fraction).doorProgress;
+    assert.equal(at(0), 0, 'first frame must start with every door closed');
+    assert.ok(at(.23) > 0 && at(.23) < 1, 'opening must take time');
+    assert.equal(at(.5), 1, 'middle holds the doors open');
+    assert.ok(at(.77) > 0 && at(.77) < 1, 'closing must take time');
+    assert.equal(at(1), 0, 'last frame must end with every door closed');
+    let prev = Array(6).fill(0);
+    for (let step = 0; step <= 500; step++) {
+      const t = step / 500;
+      const frame = evaluateMovieTimeline(shots, duration * t);
+      const pose = prev.map((_, i) => movieJointOpening(frame.doorProgress, i, prev.length));
+      if (pose.some(v => v > 0)) assert.equal(frame.fadeAlpha, 1, 'door motion stays visible through the fades');
+      assert.ok(pose.filter(v => v > 0 && v < 1).length <= 1, 'only one door may be in motion');
+      assert.ok(pose.every((v, i) => step <= 250 ? v >= prev[i] : v <= prev[i]), 'no door changes direction during a wave');
+      assert.ok(pose.every((v, i) => i === 0 || pose[i-1] >= v), 'close in reverse opening order');
+      prev = pose;
+    }
   }
 });
 

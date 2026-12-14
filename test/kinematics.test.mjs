@@ -5,12 +5,12 @@ import { readFile } from 'node:fs/promises';
 import {
   createKinematics,
   makePersonOBB,
-  planConflictFreeWaveTargets,
+  planSequentialOpening,
   planJointClearance,
   planSafeOpenAll,
   stepPhysicsSubstep
 } from '../lib/kinematics.mjs';
-import { getOrderedWaveJoints } from '../app/movie.mjs';
+import { getOrderedWaveJoints, movieJointOpening } from '../app/movie.mjs';
 
 function makeCabinetWithOpposingDoors() {
   // Door A hinges at X=-200, Z=200 (spans X[-200..-10], Z[182..200]), swings outward +Z (-75 deg).
@@ -85,6 +85,18 @@ function runPhysicsUntilSettled(kin, spec, targets, initial = {}) {
   }
   return { jointMap, collisions: allCollisions };
 }
+
+test('closing a door and its extended drawer together retracts the drawer and then closes the door', () => {
+  const spec = makeCabinetWithInsetDrawerBehindDoor();
+  const kin = createKinematics(spec);
+  kin.setDimensionsAndOptions({ width: 600, height: 600, depth: 400 }, {});
+  const open = { outer_door: 1, inner_drawer: 1 };
+  const closed = { outer_door: 0, inner_drawer: 0 };
+  const { jointMap, collisions } = runPhysicsUntilSettled(kin, spec, closed, open);
+  assert.ok(jointMap.get('inner_drawer').current < .001, 'drawer must retract');
+  assert.ok(jointMap.get('outer_door').current < .001, 'door must close after the drawer clears');
+  assert.deepEqual(collisions, []);
+});
 
 test('door-on-door collision prevents opening one door through another door', () => {
   const spec = makeCabinetWithOpposingDoors();
@@ -296,7 +308,7 @@ test('person 3D collision OBB stops opening door upon contact and clears outside
   assert.equal(kinW.isPersonClearOfJointSweep('b-door-2', 0, 1, { 'b-door-2': 0 }, closeMidArc, { pad: 65 }), false);
 });
 
-test('planJointClearance, planSafeOpenAll, and planConflictFreeWaveTargets let every door and drawer open without colliding', async () => {
+test('planJointClearance and planSafeOpenAll sequence blocked joints safely', async () => {
   const v4 = JSON.parse(await readFile(new URL('../private/primary-bedroom-joinery-v4.json', import.meta.url), 'utf8'));
   const kin = createKinematics(v4);
   kin.setDimensionsAndOptions({ width: 4250, height: 2740, depth: 1810 }, { 'preview-scene': 'Joinery only' });
@@ -343,19 +355,22 @@ test('planJointClearance, planSafeOpenAll, and planConflictFreeWaveTargets let e
       assert.ok(safeJointMap.get(j.id).current >= 0.4, `Expected ${j.id} >= 0.40 in safe open all, got ${safeJointMap.get(j.id).current}`);
     }
   }
+});
 
-  // Conflict-free sequential wave opens every single door (including mini-fridge-door) to >= 95% peak travel!
-  const waveIds = getOrderedWaveJoints(v4);
-  const waveJointMap = new Map(v4.joints.map(def => [def.id, { id: def.id, label: def.label, def, current: 0, target: 0, velocity: 0 }]));
-  const peak = Object.fromEntries(waveIds.map(id => [id, 0]));
-  for (let f = 0; f <= 480; f++) {
-    const posNow = Object.fromEntries([...waveJointMap.values()].map(j => [j.id, j.current]));
-    const targets = planConflictFreeWaveTargets(kin, waveIds, f / 480, posNow, 'openDoorsWave');
-    for (const [id, val] of Object.entries(targets)) waveJointMap.get(id).target = val;
-    stepPhysicsSubstep(kin, waveJointMap, 1 / 60);
-    for (const id of waveIds) peak[id] = Math.max(peak[id], waveJointMap.get(id).current);
+test('the movie door track opens in sequence and reverses the same collision-free path', () => {
+  const spec = makeCabinetWithOpposingDoors();
+  const kin = createKinematics(spec);
+  kin.setDimensionsAndOptions({ width: 800, height: 700, depth: 400 }, {});
+  const ids = getOrderedWaveJoints(spec);
+  const steps = planSequentialOpening(kin, ids);
+  assert.deepEqual(steps.map(s => s.id), ids);
+  assert.equal(steps[0].limit, 1);
+  assert.ok(steps[1].limit > 0.02 && steps[1].limit < 1, 'the overlapping second sweep must be capped');
+  const at = u => Object.fromEntries(steps.map(({ id, limit }, i) => [id, limit * movieJointOpening(u, i, steps.length)]));
+  for (let i = 0; i <= 200; i++) {
+    const u = i <= 100 ? i / 100 : (200-i) / 100;
+    const pose = at(u);
+    for (const id of ids) assert.equal(kin.checkJointCollision(id, pose[id], pose), null, `${id} collided at frame ${i}`);
   }
-  for (const id of waveIds) {
-    assert.ok(peak[id] >= 0.95, `Expected ${id} to reach >= 0.95 during openDoorsWave, peak was ${peak[id].toFixed(3)}`);
-  }
+  assert.deepEqual(at(0), { door_a: 0, door_b: 0 });
 });

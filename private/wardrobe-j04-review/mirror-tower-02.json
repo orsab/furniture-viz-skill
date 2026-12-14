@@ -1,0 +1,1152 @@
+{
+  "version": 1,
+  "name": "Wardrobe 02 · mirror and drawers",
+  "description": "J-04.2: a full mirror door above four routed drawer fronts, a shared recessed gold pull and three gold saddle pulls.",
+  "dimensions": {
+    "width": {
+      "min": 600,
+      "value": 600,
+      "max": 600
+    },
+    "height": {
+      "min": 2950,
+      "value": 2950,
+      "max": 2950
+    },
+    "depth": {
+      "min": 600,
+      "value": 600,
+      "max": 600
+    }
+  },
+  "slots": [
+    {
+      "id": "ivory",
+      "label": "Painted fronts",
+      "finishes": [
+        {
+          "name": "Warm ivory · lacquer over MDF",
+          "color": "#e8ddd1",
+          "surface": "paint"
+        }
+      ]
+    },
+    {
+      "id": "linen",
+      "label": "Carcase & shelves",
+      "finishes": [
+        {
+          "name": "Linen-effect plywood facing",
+          "color": "#cfc1af",
+          "surface": "fabric"
+        }
+      ]
+    },
+    {
+      "id": "gold",
+      "label": "Pulls & rails",
+      "finishes": [
+        {
+          "name": "Satin warm gold",
+          "color": "#b68b4c",
+          "surface": "metal"
+        }
+      ]
+    },
+    {
+      "id": "mirror",
+      "label": "Mirror",
+      "finishes": [
+        {
+          "name": "Silvered mirror",
+          "color": "#e8efee",
+          "surface": "metal"
+        }
+      ]
+    }
+  ],
+  "options": [],
+  "joints": [
+    {
+      "id": "mirror-door",
+      "label": "Mirror door",
+      "type": "hinge",
+      "pivot": [
+        298.5,
+        0,
+        300
+      ],
+      "travel": 94
+    },
+    {
+      "id": "drawer-1",
+      "label": "Drawer 1 from bottom",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 375
+    },
+    {
+      "id": "drawer-2",
+      "label": "Drawer 2 from bottom",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 375
+    },
+    {
+      "id": "drawer-3",
+      "label": "Drawer 3 from bottom",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 375
+    },
+    {
+      "id": "drawer-4",
+      "label": "Top drawer",
+      "type": "slide",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "travel": 375
+    }
+  ],
+  "switches": [],
+  "parts": [
+    {
+      "id": "back",
+      "shape": "box",
+      "size": [
+        600,
+        2810,
+        20
+      ],
+      "center": [
+        0,
+        1465,
+        -290
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "end-left",
+      "shape": "box",
+      "size": [
+        20,
+        2810,
+        555
+      ],
+      "center": [
+        -290,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "end-right",
+      "shape": "box",
+      "size": [
+        20,
+        2810,
+        555
+      ],
+      "center": [
+        290,
+        1465,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "plinth",
+      "shape": "box",
+      "size": [
+        600,
+        60,
+        571
+      ],
+      "center": [
+        0,
+        30,
+        5.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "base",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        70,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "top",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        2860,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "cornice",
+      "shape": "glb",
+      "size": [
+        600,
+        80,
+        42
+      ],
+      "center": [
+        0,
+        2910,
+        279
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": null,
+      "when": [],
+      "asset": "stepped-cornice.glb"
+    },
+    {
+      "id": "mirror-backer",
+      "shape": "box",
+      "size": [
+        597,
+        1798,
+        20
+      ],
+      "center": [
+        0,
+        1969,
+        286
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "mirror-door",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-silver",
+      "shape": "box",
+      "size": [
+        595,
+        1796,
+        4
+      ],
+      "center": [
+        0,
+        1969,
+        298
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "mirror",
+      "joint": "mirror-door",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-shelf-1120",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        1110,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-shelf-1440",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        1430,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-shelf-1800",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        1790,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-shelf-2160",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        2150,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "mirror-shelf-2520",
+      "shape": "box",
+      "size": [
+        560,
+        20,
+        555
+      ],
+      "center": [
+        0,
+        2510,
+        -2.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": null,
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-bottom",
+      "shape": "box",
+      "size": [
+        526,
+        14,
+        532
+      ],
+      "center": [
+        0,
+        101,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-left",
+      "shape": "box",
+      "size": [
+        14,
+        176,
+        532
+      ],
+      "center": [
+        -256,
+        196,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-right",
+      "shape": "box",
+      "size": [
+        14,
+        176,
+        532
+      ],
+      "center": [
+        256,
+        196,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-back",
+      "shape": "box",
+      "size": [
+        498,
+        176,
+        15
+      ],
+      "center": [
+        0,
+        196,
+        -246.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-liner",
+      "shape": "box",
+      "size": [
+        498,
+        176,
+        14
+      ],
+      "center": [
+        0,
+        196,
+        271
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-1-fluted",
+      "shape": "glb",
+      "size": [
+        597,
+        247,
+        22
+      ],
+      "center": [
+        0,
+        185,
+        289
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": "routed-597-247.glb"
+    },
+    {
+      "id": "drawer-1-saddle",
+      "shape": "glb",
+      "size": [
+        100,
+        14,
+        12
+      ],
+      "center": [
+        0,
+        301.5,
+        306
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "drawer-1",
+      "when": [],
+      "asset": "saddle-pull-100mm.glb"
+    },
+    {
+      "id": "drawer-2-bottom",
+      "shape": "box",
+      "size": [
+        526,
+        14,
+        532
+      ],
+      "center": [
+        0,
+        331,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-2-left",
+      "shape": "box",
+      "size": [
+        14,
+        196,
+        532
+      ],
+      "center": [
+        -256,
+        436,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-2-right",
+      "shape": "box",
+      "size": [
+        14,
+        196,
+        532
+      ],
+      "center": [
+        256,
+        436,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-2-back",
+      "shape": "box",
+      "size": [
+        498,
+        196,
+        15
+      ],
+      "center": [
+        0,
+        436,
+        -246.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-2-liner",
+      "shape": "box",
+      "size": [
+        498,
+        196,
+        14
+      ],
+      "center": [
+        0,
+        436,
+        271
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-2-fluted",
+      "shape": "glb",
+      "size": [
+        597,
+        247,
+        22
+      ],
+      "center": [
+        0,
+        435,
+        289
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": "routed-597-247.glb"
+    },
+    {
+      "id": "drawer-2-saddle",
+      "shape": "glb",
+      "size": [
+        100,
+        14,
+        12
+      ],
+      "center": [
+        0,
+        551.5,
+        306
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "drawer-2",
+      "when": [],
+      "asset": "saddle-pull-100mm.glb"
+    },
+    {
+      "id": "drawer-3-bottom",
+      "shape": "box",
+      "size": [
+        526,
+        14,
+        532
+      ],
+      "center": [
+        0,
+        581,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-3-left",
+      "shape": "box",
+      "size": [
+        14,
+        196,
+        532
+      ],
+      "center": [
+        -256,
+        686,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-3-right",
+      "shape": "box",
+      "size": [
+        14,
+        196,
+        532
+      ],
+      "center": [
+        256,
+        686,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-3-back",
+      "shape": "box",
+      "size": [
+        498,
+        196,
+        15
+      ],
+      "center": [
+        0,
+        686,
+        -246.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-3-liner",
+      "shape": "box",
+      "size": [
+        498,
+        196,
+        14
+      ],
+      "center": [
+        0,
+        686,
+        271
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-3-fluted",
+      "shape": "glb",
+      "size": [
+        597,
+        247,
+        22
+      ],
+      "center": [
+        0,
+        685,
+        289
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": "routed-597-247.glb"
+    },
+    {
+      "id": "drawer-3-saddle",
+      "shape": "glb",
+      "size": [
+        100,
+        14,
+        12
+      ],
+      "center": [
+        0,
+        801.5,
+        306
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "drawer-3",
+      "when": [],
+      "asset": "saddle-pull-100mm.glb"
+    },
+    {
+      "id": "drawer-4-bottom",
+      "shape": "box",
+      "size": [
+        526,
+        14,
+        532
+      ],
+      "center": [
+        0,
+        831,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-4-left",
+      "shape": "box",
+      "size": [
+        14,
+        166,
+        532
+      ],
+      "center": [
+        -256,
+        921,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-4-right",
+      "shape": "box",
+      "size": [
+        14,
+        166,
+        532
+      ],
+      "center": [
+        256,
+        921,
+        12
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-4-back",
+      "shape": "box",
+      "size": [
+        498,
+        166,
+        15
+      ],
+      "center": [
+        0,
+        921,
+        -246.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-4-liner",
+      "shape": "box",
+      "size": [
+        498,
+        166,
+        14
+      ],
+      "center": [
+        0,
+        921,
+        271
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "linen",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    },
+    {
+      "id": "drawer-4-fluted",
+      "shape": "glb",
+      "size": [
+        597,
+        217,
+        22
+      ],
+      "center": [
+        0,
+        920,
+        289
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "ivory",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": "routed-597-217.glb"
+    },
+    {
+      "id": "shared-gold-backing",
+      "shape": "box",
+      "size": [
+        597,
+        40,
+        3
+      ],
+      "center": [
+        0,
+        1050,
+        279.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "slot": "gold",
+      "joint": "drawer-4",
+      "when": [],
+      "asset": null
+    }
+  ],
+  "inscription": null,
+  "evidence": [
+    {
+      "field": "dimensions.width",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · title, plan 60/60 and exterior overall",
+      "note": "60 cm. Interior chain 2 + 56 + 2 cm.",
+      "status": "stated"
+    },
+    {
+      "field": "dimensions.height",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · title and exterior height string",
+      "note": "295 cm = 6 cm plinth + three 25 cm drawer tiers + 22 cm top drawer + 4 cm pull channel + 180 cm mirror door + 8 cm crown.",
+      "status": "stated"
+    },
+    {
+      "field": "dimensions.depth",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · title and plan 60/60",
+      "note": "60 cm nominal cabinet depth; lower pulls may project slightly beyond the nominal face.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.mirror",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · exterior door, plan hinge swing and Detail 2",
+      "note": "Full upper mirror on routed substrate; no routing on glass. Cabinet opens to shelving, not a vanity niche.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.drawers",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · front elevations and 1:2 saddle pull detail",
+      "note": "Four drawers. Top drawer shares the recessed gold-back pull line with the mirror door. Three lower drawers have 10 × 1.4 cm saddle pulls.",
+      "status": "stated"
+    },
+    {
+      "field": "parts.profile-and-travel",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · Details 1 and 2, notes on site verification",
+      "note": "Approximate 2.6 mm fluting relief at 30 mm pitch, stepped cornice, 12 mm pull projection/shape, 3 mm reveals, mirror thickness, gold backplate mounting, and illustrated hinge/slide travel. Glass is reflective in stills; offline viewer uses reflective studio shading rather than scene reflections.",
+      "status": "estimated"
+    },
+    {
+      "field": "slots.ivory",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · material swatch and reference image",
+      "note": "Warm ivory and gold tints sampled from sheet swatches; designer has not specified final formula. Linen laminate is illustrative.",
+      "status": "estimated"
+    },
+    {
+      "field": "room-staging",
+      "source": "Sheet-חדר הורים – ארון מראה ומגירות.pdf p.1 · reference imagery",
+      "note": "Curtain and warm room reflected in the still are styling only; no integrated mirror light is specified. Cabinets staged separately rather than guessing aisle/site dimensions.",
+      "status": "estimated"
+    },
+    {
+      "field": "review.html",
+      "source": "User sign-off after reviewing both J-04 renders",
+      "note": "User: “approved, export the interactive html”. Approval covers this reviewed visualization, including illustrative finish colors, fluting and staging. It does not approve production dimensions or hardware.",
+      "status": "stated"
+    }
+  ]
+}

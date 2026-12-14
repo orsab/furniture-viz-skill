@@ -37,16 +37,8 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
   let teaserSeconds = ctrl.getTeaserSeconds?.() ?? 12;
   let teaserStyle = ctrl.getTeaserStyle?.() ?? 'showcase';
 
-  const hasJoints = (spec?.joints?.length ?? 0) > 0;
   const hasXray = spec?.joints?.some(j => j.type === 'hinge' || j.type === 'flap') ?? false;
-  const hasLights = spec?.switches?.some(s => Boolean(s.light)) ?? false;
-
-  const isActionApplicable = actionId => {
-    if ((actionId === 'openDoors' || actionId === 'closeDoors' || actionId === 'openDoorsWave' || actionId === 'closeDoorsWave') && !hasJoints) return false;
-    if (actionId === 'xrayOn' && !hasXray) return false;
-    if (actionId === 'eveningLights' && !hasLights && !spec?.switches?.length) return true;
-    return true;
-  };
+  const isActionApplicable = actionId => actionId !== 'xrayOn' || hasXray;
 
   let scrubInput = null;
   let timeReadout = null;
@@ -111,6 +103,7 @@ export function mountMoviePanel(host, spec, initialTr, ctrl) {
     const tHead = el('div', 'movie-card-head');
     tHead.append(el('h3', null, tr.t('movieTeaserTitle')));
     teaserCard.append(tHead, el('p', 'hint', tr.t('movieTeaserHint')));
+    if (hasXray) teaserCard.append(el('p', 'hint', tr.t('movieDoorSequenceHint')));
 
     const chipRow = el('div', 'movie-sec-chips');
     for (const sec of QUICK_SECONDS) {

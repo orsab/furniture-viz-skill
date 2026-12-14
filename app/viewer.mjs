@@ -1,8 +1,8 @@
 import { initialState, validateState } from '../lib/state.mjs';
 import { createStudio } from './studio.mjs';
 import { mountInspector } from './inspector.mjs';
+import { mountHdrChooser } from './hdr-ui.mjs';
 import {
-  computeJointWaveTargets,
   createShotFromCameraPose,
   createShotFromPreset,
   evaluateMovieTimeline,
@@ -14,7 +14,7 @@ import {
 import { muxAvcToMp4 } from './mp4-muxer.mjs';
 import { mountMoviePanel } from './movie-ui.mjs';
 import { createTranslator } from './i18n.mjs';
-import { ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
+import { DEFAULT_SUN_TIME, ROOM_WALL_PRESETS, ROOM_FLOOR_PRESETS } from './presets.mjs';
 import { buildSpecSheetModel, renderSpecSheetDOM, composeSpecSheetPng } from './spec-sheet.mjs';
 import { REACH_ZONE_COLORS } from './person-ai.mjs';
 import {
@@ -65,7 +65,12 @@ const makeStudioLocale = tObj => ({
 $('app').innerHTML = `<a id="skip-link" class="skip" href="#inspector"></a>
 <header class="mast"><div class="brand"><img id="brand-logo" class="brand-logo" alt="" hidden><svg id="brand-mark-fallback" aria-hidden="true" viewBox="0 0 32 32"><path d="m4 10 12-6 12 6-12 6z M4 16l12 6 12-6 M4 22l12 6 12-6"/></svg><span id="brand-name"></span></div><span id="brand-sub" class="mast-note"></span><div class="actions"><div class="lang-switch" role="group" id="lang-group"><button id="lang-he" type="button" lang="he" aria-pressed="true">עברית</button><button id="lang-en" type="button" lang="en" aria-pressed="false">EN</button></div><button id="spec-sheet" type="button"></button><button id="export-png" type="button"></button><button id="load" type="button"></button><button id="save" type="button" class="primary"><span id="save-label"></span> <span aria-hidden="true">↓</span></button><input id="file" type="file" accept="application/json,.json" hidden></div></header>
 <main><div class="intro"><div><p class="eyebrow"><span class="rule"></span><span id="eyebrow-study"></span></p><h1 id="name"></h1><p id="description" class="description"></p></div><span class="edition"><i></i><span id="edition-text"></span></span></div>
-<div class="workbench"><section class="preview" aria-label="Furniture preview"><div class="stage"><div id="canvas-wrap"></div><div id="plate-id" class="plate-id" aria-hidden="true"></div><div id="hover-pill" aria-hidden="true" hidden><span class="hover-head"><span class="hover-swatch" aria-hidden="true"></span><strong class="hover-title"></strong><span class="hover-finish"></span></span><span class="hover-action"></span></div><div id="stage-context-menu" class="context-menu" role="menu" hidden></div><div id="scene-message" role="status"></div></div>
+<div class="workbench"><section class="preview" aria-labelledby="name"><div class="stage"><div id="canvas-wrap"></div><div id="plate-id" class="plate-id" aria-hidden="true"></div><div id="hover-pill" aria-hidden="true" hidden><span class="hover-head"><span class="hover-swatch" aria-hidden="true"></span><strong class="hover-title"></strong><span class="hover-finish"></span></span><span class="hover-action"></span></div><div id="stage-context-menu" class="context-menu" role="menu" hidden></div><div id="scene-message" role="status"></div>
+<button id="full-window-toggle" class="stage-button" type="button" aria-controls="canvas-wrap" aria-expanded="false" disabled>
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path class="expand" d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path class="collapse" d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/></svg>
+<span id="full-window-label"></span></button></div>
+<details id="view-tools" open><summary class="stage-button"><span id="view-tools-label"></span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="view-tool-panel">
 <div class="camera-bar" role="toolbar" focusgroup="toolbar wrap" aria-controls="canvas-wrap">
 <div id="group-views" class="toolbar-group" role="group">
 <label class="camera-select"><span id="lbl-cam" class="sr-only"></span><select id="camera"><option value=""></option><option value="studio"></option><option value="front"></option><option value="side"></option><option value="top"></option><option value="back"></option></select></label>
@@ -80,7 +85,11 @@ $('app').innerHTML = `<a id="skip-link" class="skip" href="#inspector"></a>
 <div id="group-orbit" class="nudges" dir="ltr" role="group"><span id="lbl-orbit" class="camera-label" aria-hidden="true"></span><button type="button" data-yaw="-15">←</button><button type="button" data-yaw="15">→</button><button type="button" data-pitch="10">↑</button><button type="button" data-pitch="-10">↓</button></div>
 <span role="separator" aria-orientation="vertical"></span>
 <div id="group-zoom" class="nudges" dir="ltr" role="group"><span id="lbl-zoom" class="camera-label" aria-hidden="true"></span><button type="button" data-zoom="0.84">−</button><button type="button" data-zoom="1.19">+</button><button id="pins-toggle" type="button" aria-pressed="false"></button><button id="person-run" type="button" aria-pressed="false"></button><button id="quick-png" type="button"></button></div></div>
+<div class="sun-bar"><label id="sun-time-label" for="sun-time"></label><input id="sun-time" type="range" min="0" max="1440" step="15" value="${DEFAULT_SUN_TIME}" dir="ltr" disabled><span id="sun-clock" aria-hidden="true" dir="ltr">11:00</span></div>
 <div id="room-bar" class="room-bar" role="group" hidden><span id="lbl-room-wall" class="room-label"></span><div id="room-wall-swatches" class="room-swatches" role="group"></div><input id="room-wall-color" class="room-color-input" type="color"><label class="room-floor-wrap"><span id="lbl-room-floor" class="room-label"></span><select id="room-floor"></select></label></div>
+<details id="hdr-tools" class="hdr-tools" hidden></details>
+<p id="camera-nav-hint" class="camera-nav-hint"></p>
+</div></details>
 <div class="facts"><div><span id="lbl-enclosure" class="eyebrow"></span><strong id="envelope"></strong></div><div><span id="lbl-scale-ref" class="eyebrow"></span><strong id="figure-summary"></strong></div></div><details class="notes"><summary id="notes-summary"><span id="about-title"></span></summary><p id="brand-about" class="brand-about" hidden></p><p id="about-body"></p><p id="estimates"></p></details></section>
 <aside id="inspector" tabindex="-1"><p id="eyebrow-edit" class="eyebrow"></p><h2 id="heading-config"></h2><div id="mode-group" class="mode" role="group"><button id="furniture-tab" type="button" aria-pressed="true" aria-controls="furniture"></button><button id="person-tab" type="button" aria-pressed="false" aria-controls="person"></button><button id="movie-tab" type="button" aria-pressed="false" aria-controls="movie"></button></div><div id="furniture"></div><div id="person" hidden></div><div id="movie" hidden></div><div class="reset"><button id="reset" type="button" class="text-button"></button></div></aside></div>
 <div id="notice" role="status" aria-live="polite"></div></main>
@@ -193,7 +202,49 @@ for (const preset of ROOM_FLOOR_PRESETS) {
   $('room-floor').add(opt);
 }
 $('room-floor').value = roomFloorKind;
-function showNotice(message) { $('notice').textContent = message; }
+const fullWindowButton = $('full-window-toggle');
+const viewTools = $('view-tools');
+const sunTimeInput = $('sun-time');
+const hdrChooser = mountHdrChooser($('hdr-tools'), tr, bytes => {
+  scene.setRoomHdr(bytes);
+  updateBackdrop('room');
+});
+let fullWindowScroll = null;
+let noticeTimeout;
+
+function showNotice(message) {
+  clearTimeout(noticeTimeout);
+  $('notice').textContent = message;
+  if (fullWindowScroll && message) {
+    noticeTimeout = setTimeout(() => { $('notice').textContent = ''; }, 3500);
+  }
+}
+
+function setFullWindow(expanded) {
+  if (expanded === Boolean(fullWindowScroll)) return;
+  if (expanded) fullWindowScroll = { left: window.scrollX, top: window.scrollY };
+  closeContextMenu();
+  lastHoverInfo = null;
+  $('hover-pill').hidden = true;
+  showNotice('');
+  document.documentElement.classList.toggle('full-window', expanded);
+  viewTools.open = !expanded;
+  fullWindowButton.setAttribute('aria-expanded', String(expanded));
+  $('full-window-label').textContent = tr.t(expanded ? 'exitFullWindow' : 'fullWindow');
+  fullWindowButton.focus({ preventScroll: true });
+  if (!expanded) {
+    window.scrollTo(fullWindowScroll);
+    fullWindowScroll = null;
+  }
+}
+
+fullWindowButton.addEventListener('click', () => setFullWindow(!fullWindowScroll));
+
+function collapseViewTools() {
+  if (fullWindowScroll && viewTools.open) viewTools.open = false;
+}
+$('canvas-wrap').addEventListener('pointerdown', collapseViewTools);
+$('canvas-wrap').addEventListener('focusin', collapseViewTools);
 
 function updateEstimatesDisplay() {
   const translated = estimatesList.map(f => tr.term(f));
@@ -352,7 +403,7 @@ function controls(mode = 'immediate', preserved = null) {
   paint(mode);
 }
 
-function applyShotSceneAction(actionId, { animate = true } = {}) {
+function applyShotSceneAction(actionId, playing) {
   if (!actionId || actionId === 'keep') return;
   if (actionId === 'daylightClean') {
     $('lighting').value = 'daylight';
@@ -363,12 +414,6 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
     accessEnabled = false;
     $('access-toggle').setAttribute('aria-pressed', 'false');
     scene?.setAccessibility(false);
-  } else if (actionId === 'openDoors') {
-    openAllSafely({ animate });
-  } else if (actionId === 'closeDoors') {
-    for (const j of spec.joints) state.joints[j.id] = 0;
-    inspector?.sync();
-    paint(animate ? 'animate' : 'immediate');
   } else if (actionId === 'xrayOn') {
     $('lighting').value = 'daylight';
     scene?.setLighting('daylight');
@@ -383,29 +428,8 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
     scene?.setXray(false);
     for (const sw of spec.switches ?? []) state.switches[sw.id] = true;
     inspector?.sync();
-    paint(animate ? 'animate' : 'immediate');
-  } else if (actionId === 'openDoorsWave') {
-    // Initial step applies immediately at shot start; applyShotWaveAction drives subsequent doors sequentially.
-    if (orderedWaveJoints.length > 0) {
-      const firstId = orderedWaveJoints[0];
-      if (state.joints[firstId] !== 1) {
-        state.joints[firstId] = 1;
-        inspector?.sync();
-        paint(animate ? 'animate' : 'immediate');
-      }
-    }
-  } else if (actionId === 'closeDoorsWave') {
-    if (orderedWaveJoints.length > 0) {
-      let changed = false;
-      for (const id of orderedWaveJoints) {
-        if (state.joints[id] !== 1) { state.joints[id] = 1; changed = true; }
-      }
-      if (changed) {
-        inspector?.sync();
-        paint('immediate');
-      }
-    }
-  } else if (actionId === 'personWalk') {
+    paint('animate');
+  } else if (actionId === 'personWalk' && playing) {
     startPersonAuto();
   } else if (actionId === 'hidePerson') {
     stopPersonAuto({ resetPos: false, quiet: true });
@@ -415,24 +439,13 @@ function applyShotSceneAction(actionId, { animate = true } = {}) {
   }
 }
 
-function applyShotWaveAction(shot, localProgress, { animate = true, syncScene = false } = {}) {
-  if (!shot || (shot.sceneAction !== 'openDoorsWave' && shot.sceneAction !== 'closeDoorsWave')) return false;
-  if (!orderedWaveJoints.length) return false;
-  const targets = scene?.planWaveJoints?.(orderedWaveJoints, localProgress, shot.sceneAction)
-    || computeJointWaveTargets(orderedWaveJoints, localProgress, shot.sceneAction);
-  let changed = false;
-  for (const [id, val] of Object.entries(targets)) {
-    if (Math.abs((state.joints[id] ?? 0) - val) > 0.01) {
-      state.joints[id] = val;
-      changed = true;
-    }
+function applyMovieFrame(frame, playing = true) {
+  if (frame.shotIndex !== movieLastShotIndex) {
+    movieLastShotIndex = frame.shotIndex;
+    applyShotSceneAction(frame.shot.sceneAction, playing);
   }
-  if (changed) {
-    inspector?.sync();
-    if (syncScene) scene?.update(state, { animate });
-    else paint(animate ? 'animate' : 'immediate');
-  }
-  return changed;
+  scene.setMovieDoorProgress(orderedWaveJoints, frame.doorProgress);
+  scene.setCameraPose(frame);
 }
 
 function stopMovie({ quiet = false } = {}) {
@@ -443,30 +456,20 @@ function stopMovie({ quiet = false } = {}) {
     movieRaf = 0;
   }
   movieLastShotIndex = -1;
+  if (wasPlaying) stopPersonAuto({ quiet: true });
   scene?.setMovieMode?.(false);
   moviePanel?.syncPlayback();
   if (!quiet && wasPlaying) showNotice(tr.t('movieNoticeStopped'));
 }
 
-function seekMovie(sec, { applyAction = true } = {}) {
+function seekMovie(sec) {
   if (!scene || !movieShots.length) return;
   if (moviePlaying) stopMovie({ quiet: true });
   const total = getSequenceDuration(movieShots);
   movieTime = Math.max(0, Math.min(total, Number(sec) || 0));
   const framePose = evaluateMovieTimeline(movieShots, movieTime);
   if (!framePose) return;
-  if (applyAction && framePose.shotIndex !== movieLastShotIndex) {
-    movieLastShotIndex = framePose.shotIndex;
-    applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
-  }
-  if (applyAction) applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true });
-  scene.setCameraPose({
-    yawDeg: framePose.yawDeg,
-    pitchDeg: framePose.pitchDeg,
-    zoom: framePose.zoom,
-    cameraMode: framePose.cameraMode,
-    localProgress: framePose.localProgress
-  });
+  applyMovieFrame(framePose, false);
   moviePanel?.syncPlayback();
 }
 
@@ -475,6 +478,7 @@ function playMovie() {
   if (!movieShots.length || movieRecording) return;
   const total = getSequenceDuration(movieShots);
   if (movieTime >= total - 0.04) movieTime = 0;
+  stopPersonAuto({ quiet: true });
   moviePlaying = true;
   movieLastShotIndex = -1;
   scene.setMovieMode?.(true);
@@ -489,24 +493,11 @@ function playMovie() {
     movieTime = Math.min(total, movieTime + dt);
     const framePose = evaluateMovieTimeline(movieShots, movieTime);
     if (!framePose) { stopMovie({ quiet: true }); return; }
-    if (framePose.shotIndex !== movieLastShotIndex) {
-      movieLastShotIndex = framePose.shotIndex;
-      applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
-    }
-    applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true });
-    scene.setCameraPose({
-      yawDeg: framePose.yawDeg,
-      pitchDeg: framePose.pitchDeg,
-      zoom: framePose.zoom,
-      cameraMode: framePose.cameraMode,
-      localProgress: framePose.localProgress
-    });
+    applyMovieFrame(framePose);
     moviePanel?.syncPlayback();
 
     if (movieTime >= total) {
-      moviePlaying = false;
-      movieRaf = 0;
-      scene.setMovieMode?.(false);
+      stopMovie({ quiet: true });
       moviePanel?.sync();
       showNotice(tr.t('movieNoticeStopped'));
       return;
@@ -662,7 +653,12 @@ async function recordMovie() {
   const savedPersonVis = state.person.visible;
   const savedPersonAuto = personAutoRunning;
   const savedPose = scene.getCameraPose();
+  stopPersonAuto({ quiet: true });
 
+  // Recording owns the canvas dimensions until the capture is finalized.
+  setFullWindow(false);
+  fullWindowButton.disabled = true;
+  sunTimeInput.disabled = true;
   movieRecording = true;
   movieAbortRecord = false;
   movieTime = 0;
@@ -723,19 +719,7 @@ async function recordMovie() {
           movieTime = Math.min(total, i / fps);
           const framePose = evaluateMovieTimeline(movieShots, movieTime);
           if (!framePose) break;
-          if (framePose.shotIndex !== movieLastShotIndex) {
-            movieLastShotIndex = framePose.shotIndex;
-            applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
-            scene.update(state, { animate: true });
-          }
-          applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true, syncScene: true });
-          scene.setCameraPose({
-            yawDeg: framePose.yawDeg,
-            pitchDeg: framePose.pitchDeg,
-            zoom: framePose.zoom,
-            cameraMode: framePose.cameraMode,
-            localProgress: framePose.localProgress
-          });
+          applyMovieFrame(framePose);
           simNow += fixedDt * 1000;
           scene.renderMovieFrame(recCtx, outW, outH, simNow, fixedDt);
           drawMovieOverlay(recCtx, outW, outH, framePose);
@@ -811,19 +795,7 @@ async function recordMovie() {
             movieTime = Math.min(total, movieTime + dt);
             const framePose = evaluateMovieTimeline(movieShots, movieTime);
             if (!framePose) { resolve(); return; }
-            if (framePose.shotIndex !== movieLastShotIndex) {
-              movieLastShotIndex = framePose.shotIndex;
-              applyShotSceneAction(framePose.shot.sceneAction, { animate: true });
-              scene.update(state, { animate: true });
-            }
-            applyShotWaveAction(framePose.shot, framePose.localProgress, { animate: true, syncScene: true });
-            scene.setCameraPose({
-              yawDeg: framePose.yawDeg,
-              pitchDeg: framePose.pitchDeg,
-              zoom: framePose.zoom,
-              cameraMode: framePose.cameraMode,
-              localProgress: framePose.localProgress
-            });
+            applyMovieFrame(framePose);
             scene.renderMovieFrame(recCtx, outW, outH, now);
             drawMovieOverlay(recCtx, outW, outH, framePose);
             movieRecordPct = Math.round((movieTime / total) * 100);
@@ -869,6 +841,8 @@ async function recordMovie() {
     scene.endMovieRecording();
     scene.setMovieMode?.(false);
     movieRecording = false;
+    fullWindowButton.disabled = false;
+    sunTimeInput.disabled = false;
     movieAbortRecord = false;
     movieRecordPct = 0;
     movieLastShotIndex = -1;
@@ -885,9 +859,14 @@ async function recordMovie() {
     Object.assign(state.joints, savedJoints);
     Object.assign(state.switches, savedSwitches);
     state.person.visible = savedPersonVis;
-    if (!savedPersonAuto && personAutoRunning) stopPersonAuto({ quiet: true });
-    scene.update(state, { animate: false });
+    stopPersonAuto({ quiet: true });
+    scene.update(state, { animate: false, restoreJoints: true });
     scene.setCameraPose(savedPose);
+    if (savedPersonAuto) {
+      personAutoRunning = true;
+      scene.setPersonAutoRun(true);
+      syncPersonAutoToolbar();
+    }
     inspector?.sync();
     moviePanel?.sync();
   }
@@ -923,7 +902,7 @@ const movieCtrl = {
     movieShots = res.shots;
     movieTime = 0;
     movieLastShotIndex = -1;
-    if (scene && movieShots.length) seekMovie(0, { applyAction: true });
+    if (scene && movieShots.length) seekMovie(0);
     showNotice(tr.t('movieNoticeGenerated', { sec: res.totalSeconds.toFixed(1), count: movieShots.length }));
   },
   generateRandomTeaser(seconds) {
@@ -933,7 +912,7 @@ const movieCtrl = {
     movieShots = res.shots;
     movieTime = 0;
     movieLastShotIndex = -1;
-    if (scene && movieShots.length) seekMovie(0, { applyAction: true });
+    if (scene && movieShots.length) seekMovie(0);
     showNotice(tr.t('movieNoticeRandom', { sec: res.totalSeconds.toFixed(1), count: movieShots.length }));
   },
   addPresetShot(animId) {
@@ -984,12 +963,12 @@ const movieCtrl = {
     movieShots = movieShots.filter((_, i) => i !== index);
     movieTime = Math.min(movieTime, getSequenceDuration(movieShots));
   },
-  seek: sec => seekMovie(sec, { applyAction: true }),
+  seek: seekMovie,
   seekToShot(index) {
     if (!movieShots[index]) return;
     let offset = 0;
     for (let i = 0; i < index; i++) offset += movieShots[i].durationSec;
-    seekMovie(offset, { applyAction: true });
+    seekMovie(offset);
   },
   async exportAiKit() {
     if (!scene) { showNotice(tr.t('noticeWait3d')); return; }
@@ -1403,6 +1382,9 @@ function applyStaticStrings() {
     brandAbout.hidden = true;
   }
   $('canvas-wrap').setAttribute('aria-label', tr.t('canvasAriaLabel', { name: modelName }));
+  $('full-window-label').textContent = tr.t(fullWindowScroll ? 'exitFullWindow' : 'fullWindow');
+  $('view-tools-label').textContent = tr.t('viewTools');
+  $('camera-nav-hint').textContent = tr.t('cameraNavHint');
 
   if (!sceneReady) {
     $('scene-message').textContent = sceneErrorMsg
@@ -1422,6 +1404,7 @@ function applyStaticStrings() {
   [...camSel.options].forEach((opt, i) => { opt.textContent = camLabels[i]; });
 
   $('lbl-light').textContent = tr.t('studioLighting');
+  $('sun-time-label').textContent = tr.t('sunTime');
   const lightSel = $('lighting');
   const lightLabels = [tr.t('lightDaylight'), tr.t('lightGallery'), tr.t('lightCrisp'), tr.t('lightEvening')];
   [...lightSel.options].forEach((opt, i) => { opt.textContent = lightLabels[i]; });
@@ -1528,6 +1511,7 @@ function applyLanguage(nextLang, { announce = false } = {}) {
   const selectedSlot = inspector?.getSelectedSlot?.() ?? null;
   lang = nextLang;
   tr = createTranslator(lang);
+  hdrChooser.setLocale(tr);
   applyStaticStrings();
   controls('immediate', { openSections, selectedSlot });
   moviePanel?.setTranslator(tr);
@@ -1552,8 +1536,7 @@ for (const key of ['furniture', 'person', 'movie']) {
 
 function applyPresentation() {
   $('lighting').value = presentation.lighting;
-  backdropMode = $('backdrop').value = presentation.backdrop;
-  $('room-bar').hidden = backdropMode !== 'room';
+  updateBackdrop(presentation.backdrop);
   roomWallColor = $('room-wall-color').value = defaultWallColor;
   roomFloorKind = $('room-floor').value = presentation.floor;
   syncRoomSwatches(roomWallColor);
@@ -1561,7 +1544,6 @@ function applyPresentation() {
   if (!scene) return;
   scene.setLighting(presentation.lighting);
   scene.setRoomStyle({ wallColor: roomWallColor, floorKind: roomFloorKind });
-  scene.setBackdrop(backdropMode);
   for (const id of ['projection', 'pins-toggle', 'xray-toggle', 'access-toggle']) $(id).setAttribute('aria-pressed', 'false');
   $('ao-toggle').setAttribute('aria-pressed', 'true');
   xrayEnabled = false;
@@ -1586,6 +1568,9 @@ function applyPresentation() {
 }
 
 $('reset').addEventListener('click', () => {
+  hdrChooser.reset();
+  sunTimeInput.value = DEFAULT_SUN_TIME;
+  updateSunTime();
   stopMovie({ quiet: true });
   stopPersonAuto({ resetPos: true, quiet: true });
   if (presentation) {
@@ -1596,19 +1581,16 @@ $('reset').addEventListener('click', () => {
     return;
   }
   state = initialState(spec);
-  backdropMode = 'studio';
+  updateBackdrop('studio');
   xrayEnabled = false;
   accessEnabled = false;
   aoEnabled = true;
   ledTempId = '3500';
   $('lighting').value = 'daylight';
-  $('backdrop').value = 'studio';
-  $('room-bar').hidden = true;
   $('xray-toggle').setAttribute('aria-pressed', 'false');
   $('access-toggle').setAttribute('aria-pressed', 'false');
   $('ao-toggle').setAttribute('aria-pressed', 'true');
   scene?.setLighting('daylight');
-  scene?.setBackdrop('studio');
   scene?.setXray(false);
   scene?.setAccessibility(false);
   scene?.setAO(true);
@@ -1637,11 +1619,24 @@ $('lighting').addEventListener('change', e => {
   }
 });
 
-$('backdrop').addEventListener('change', e => {
-  if (isBarDisabled(e.target)) return;
-  backdropMode = e.target.value === 'room' ? 'room' : 'studio';
+function updateSunTime() {
+  const minute = sunTimeInput.valueAsNumber;
+  const hhmm = `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  $('sun-clock').textContent = hhmm;
+  sunTimeInput.setAttribute('aria-valuetext', hhmm);
+  scene?.setSunTime(minute);
+}
+sunTimeInput.addEventListener('input', updateSunTime);
+
+function updateBackdrop(mode) {
+  backdropMode = $('backdrop').value = mode;
   $('room-bar').hidden = backdropMode !== 'room';
   scene?.setBackdrop(backdropMode);
+}
+
+$('backdrop').addEventListener('change', e => {
+  if (isBarDisabled(e.target)) return;
+  updateBackdrop(e.target.value);
   showNotice(tr.t(backdropMode === 'room' ? 'noticeBackdropRoom' : 'noticeBackdropStudio'));
 });
 
@@ -2010,6 +2005,12 @@ function renderHoverPill(info) {
   pill.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
 }
 
+function editFinish(slotId) {
+  setFullWindow(false);
+  selectInspector('furniture');
+  inspector?.focusSlot(slotId);
+}
+
 function handle3DInteract(action) {
   if (!action) return;
   if (action.type === 'switch') {
@@ -2038,7 +2039,7 @@ function handle3DInteract(action) {
     paint('immediate');
     showNotice(tr.t('noticePersonPose', { pose: tr.t(next === 'seated' ? 'poseSeated' : 'poseStanding') }));
   } else if (action.type === 'slot') {
-    inspector?.focusSlot(action.id);
+    editFinish(action.id);
     showNotice(tr.t('noticeEditingFinish', { label: tr.term(action.label) }));
   }
 }
@@ -2101,7 +2102,7 @@ function openContextMenu(info) {
       if (slotId) {
         const slot = spec.slots.find(s => s.id === slotId);
         addMenuItem(tr.t('ctxEditFinish', { label: tr.term(slot?.label || labelText) }), () => {
-          inspector?.focusSlot(slotId);
+          editFinish(slotId);
         });
       }
     } else if (action.type === 'switch') {
@@ -2148,7 +2149,7 @@ function openContextMenu(info) {
       if (slotId) {
         const slot = spec.slots.find(s => s.id === slotId);
         addMenuItem(tr.t('ctxEditFinish', { label: tr.term(slot?.label || labelText) }), () => {
-          inspector?.focusSlot(slotId);
+          editFinish(slotId);
         });
       }
     }
@@ -2172,7 +2173,13 @@ document.addEventListener('pointerdown', e => {
   if (!contextMenuEl.hidden && !contextMenuEl.contains(e.target)) closeContextMenu();
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && !contextMenuEl.hidden) closeContextMenu();
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat) return;
+  if (!contextMenuEl.hidden) {
+    closeContextMenu();
+    if (fullWindowScroll) fullWindowButton.focus({ preventScroll: true });
+  } else if (fullWindowScroll) {
+    setFullWindow(false);
+  }
 });
 $('canvas-wrap').addEventListener('wheel', () => closeContextMenu(), { passive: true });
 window.addEventListener('resize', closeContextMenu);
@@ -2282,6 +2289,10 @@ createStudio($('canvas-wrap'), spec, assets, {
     s.view('studio');
   }
   $('scene-message').hidden = true;
+  $('hdr-tools').hidden = false;
+  sunTimeInput.disabled = false;
+  updateSunTime();
+  fullWindowButton.disabled = false;
   for (const c of cameras) c.removeAttribute('aria-disabled');
   $('export-png').disabled = false;
   $('spec-sheet').disabled = false;

@@ -92,9 +92,19 @@ async function main() {
     p.asset = names.get(original);
   }
   const identity = createHash('sha256').update(JSON.stringify([publicSpec,assets])).digest('hex');
-  const [css,js,licenses] = await Promise.all(['studio.css','viewer.js','THIRD-PARTY.txt'].map(bundled));
+   const [css, js, licenses, wasm] = await Promise.all([
+     bundled('studio.css'), bundled('viewer.js'), bundled('THIRD-PARTY.txt'),
+     readFile(new URL('../assets/renderer.wasm', import.meta.url), 'base64')
+   ]);
   const titleText = `${escapeHtml(brand.businessName)} · ${escapeHtml(spec.name)}`;
-  const html = `<!doctype html>\n<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: http:; media-src data: blob: https: http:; connect-src data: blob: https: http:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>${titleText}</title><style>${css}</style></head><body><div id="app"></div><noscript>יש להפעיל JavaScript כדי להשתמש במדמה הרהיטים.</noscript><script id="study-data" type="application/json">${encode({identity,spec:publicSpec,brand,assets,...(presentation && {presentation}),...(cloudPayload && {cloud: cloudPayload})})}</script><script>${js.replace(/<\/script/gi,'<\\/script')}</script>\n<!-- Bundled software notices:\n${licenses.replace(/-->/g,'-- >')} -->\n</body></html>\n`;
+   const html = `<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: https: http:; media-src data: blob: https: http:; connect-src data: blob: https: http:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>${titleText}</title><style>${css}</style></head><body><div id="app"></div><noscript>יש להפעיל JavaScript כדי להשתמש במדמה הרהיטים.</noscript>
+<script id="study-data" type="application/json">${encode({identity,spec:publicSpec,brand,assets,...(presentation && {presentation}),...(cloudPayload && {cloud: cloudPayload})})}</script>
+<script id="renderer" type="application/wasm">${wasm}</script>
+<script>${js.replace(/<\/script/gi,'<\\/script')}</script>
+<!-- Bundled software notices:
+${licenses.replace(/-->/g,'-- >')} -->
+</body></html>\n`;
   await mkdir(path.dirname(output),{recursive:true});
   if (values.replace) {
     const temp = `${output}.${randomUUID()}.tmp`;

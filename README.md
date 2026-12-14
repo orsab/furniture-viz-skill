@@ -42,7 +42,19 @@ Put your drawings, photos, and brief in a separate project folder and start the 
 
 > Use the `furniture-visualizer` skill to turn `wardrobe.pdf` and `brief.txt` into an interactive preview. Reconcile dimensions and label estimates in `private/draft.json`. Show me any conflicts and wait for my approval before exporting `deliverables/wardrobe.html`.
 
-For the final export, provide a business name and logo when the agent asks. The HTML opens directly in a modern WebGL2 browser; the viewer needs no server or API key. The normal workflow does not require a separate extraction API key. If working with confidential files, check whether your chosen agent sends inputs to a hosted model before granting access.
+For the final export, provide a business name and logo when the agent asks. The HTML opens directly in a modern browser with WebAssembly and WebGL 2 enabled. The GPU renderer, finishes, and controls are embedded in the file; no server or API key is needed.
+
+Choose **Full window** on the preview to hide the inspector and enlarge the model. Hold **Shift** and drag to pan the camera, or **Shift-click** to center the view on the furniture or floor. Choose a camera preset to reframe the whole piece. **Room · HDR** uses an embedded living-room panorama for lighting and reflections. Press **Esc** or choose **Exit full window** to return to editing.
+
+Under **View tools → HDR lighting**, open a local Radiance `.hdr` panorama (2:1, up to 4K), or paste a [Poly Haven HDRI](https://polyhaven.com/hdris) link and select **Download & use**. Save a copy for offline use later. Custom HDRs apply until you reload or reset the viewer; the built-in living room needs no connection.
+
+The **Time of day** slider starts at **11:00**. It changes the sun angle, shadow direction and daylight brightness independently of the furniture lights. The cycle illustrates a 06:00 sunrise and 18:00 sunset; it is not a location-specific sun study.
+
+Zoom in to inspect the 1K–2K finish textures. Under **Person**, enable **Show reference person** to adjust the figure’s height, build, pose and colors. Choose **Run** for an automatic walkthrough, or right-click a door, drawer or switch to direct a specific interaction. The figure illustrates scale, not ergonomic fit.
+
+In **Movie**, doors open one at a time at the start and close in reverse order at the end. This applies to every teaser style and custom sequence, without changing the selected duration.
+
+If working with confidential files, check whether your chosen agent sends inputs to a hosted model before granting access.
 
 See [SKILL.md](SKILL.md) for the full review and export workflow.
 

@@ -515,8 +515,7 @@ export function computeInteractionTarget({
   }
 
   const faceYaw = Math.atan2(tx - standX, tz - standZ);
-  const reachY = clamp(ty, 450, 1650);
-  return { kind, id, label, tx, ty, tz, standX, standZ, approachX, approachZ, faceYaw, nx, nz, latX, latZ, reachY };
+  return { kind, id, label, tx, ty, tz, standX, standZ, approachX, approachZ, faceYaw, nx, nz, latX, latZ };
 }
 
 function segmentIntersectsRect(x1, z1, x2, z2, r) {
